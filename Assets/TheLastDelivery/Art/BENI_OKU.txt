@@ -1,0 +1,2 @@
+Dokuları (texture) bu klasöre koy.
+Buraya konan her resim otomatik olarak PS2 tarzına ayarlanır: piksel filtresi, en fazla 256x256, mipmap kapalı.

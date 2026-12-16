@@ -25,7 +25,7 @@ namespace TheLastDelivery
         public float bannerSeconds = 4f;
         [Range(0f, 1f)] public float backgroundDim = 0.6f;
 
-        enum Screen { Home, Messages, Conversation, Contacts, Calling, FoodHome, FoodMenu, FoodCheckout, FoodStatus }
+        enum Screen { Home, Messages, Conversation, Contacts, Calling, FoodHome, FoodMenu, FoodCheckout, FoodStatus, Incoming }
 
         // Telefon ekranının boyutu (kanvas birimi; kanvas 448 birim yüksekliğinde).
         const float W = 210f, H = 356f;
@@ -102,7 +102,85 @@ namespace TheLastDelivery
 
         void OnDestroy()
         {
-            if (phone != null) phone.MessageReceived -= OnMessageReceived;
+            if (phone != null)
+            {
+                phone.MessageReceived -= OnMessageReceived;
+                phone.IncomingMissed -= OnIncomingMissed;
+            }
+        }
+
+        // ---------------------------------------------------------------- Gelen arama
+
+        void OnIncomingMissed(string caller)
+        {
+            if (open) return;
+            ShowBanner(PhoneGraphics.AppIcon.Phone, "PHONE", caller, "Missed call");
+        }
+
+        void ShowBanner(PhoneGraphics.AppIcon icon, string app, string title, string body)
+        {
+            bannerIcon.sprite = PhoneGraphics.Icon(icon);
+            bannerApp.text = app;
+            bannerTitle.text = title;
+            bannerBody.text = body;
+            bannerTimer = bannerSeconds;
+        }
+
+        /// <summary>Telefon çalarken: kapalıysa üstte kalıcı "Incoming call" kartı; açılınca arama ekranı.</summary>
+        void UpdateIncomingCall()
+        {
+            if (phone.IncomingCaller != null)
+            {
+                if (open && screen != Screen.Incoming)
+                {
+                    Navigate(Screen.Incoming);
+                }
+                else if (!open && !phone.IncomingConnected && bannerRect != null)
+                {
+                    if (bannerTimer <= 0f || bannerBody.text != "Incoming call  ·  [Tab] answer")
+                        ShowBanner(PhoneGraphics.AppIcon.Phone, "PHONE", phone.IncomingCaller, "Incoming call  ·  [Tab] answer");
+                    bannerTimer = Mathf.Max(bannerTimer, 1f);
+                }
+            }
+            else if (screen == Screen.Incoming)
+            {
+                GoBack();
+            }
+        }
+
+        void BuildIncoming()
+        {
+            Box(content, 0f, 0f, W, H, Color.white, PhoneGraphics.Wallpaper());
+            Box(content, 0f, 0f, W, H, new Color(0f, 0f, 0f, 0.7f));
+            string caller = phone.IncomingCaller ?? "";
+            Avatar(content, caller, W * 0.5f - 32f, 52f, 64f);
+            Label(content, caller, 0f, 124f, W, 26f, 18, Color.white, TextAnchor.MiddleCenter);
+            bool connected = phone.IncomingConnected;
+            string status = connected ? "00:" + Mathf.FloorToInt(phone.IncomingSeconds).ToString("00") : "incoming call" + new string('.', (int)(Time.time * 2f) % 4);
+            Label(content, status, 0f, 150f, W, 16f, 10, new Color(1f, 1f, 1f, 0.75f), TextAnchor.MiddleCenter);
+
+            if (connected)
+            {
+                Box(content, W * 0.5f - 23f, 280f, 46f, 46f, Red, PhoneGraphics.Circle());
+                Box(content, W * 0.5f - 11f, 300f, 22f, 7f, Color.white, PhoneGraphics.Rounded(3));
+                Label(content, "End", 0f, 328f, W, 12f, 8, Color.white, TextAnchor.MiddleCenter);
+                focusActions.Add(() => phone.EndIncoming());
+                return;
+            }
+            // Kabul (yeşil, solda) ve Reddet (kırmızı, sağda); seçili olanın etrafında halka.
+            Color green = new Color(0.2f, 0.78f, 0.35f, 1f);
+            float[] xs = { W * 0.27f, W * 0.73f };
+            Color[] colors = { green, Red };
+            string[] labels = { "Accept", "Decline" };
+            for (int i = 0; i < 2; i++)
+            {
+                if (selected == i) Box(content, xs[i] - 28f, 274f, 56f, 56f, new Color(1f, 1f, 1f, 0.35f), PhoneGraphics.Circle());
+                Box(content, xs[i] - 23f, 279f, 46f, 46f, colors[i], PhoneGraphics.Circle());
+                Box(content, xs[i] - 11f, 299f, 22f, 7f, Color.white, PhoneGraphics.Rounded(3));
+                Label(content, labels[i], xs[i] - 30f, 328f, 60f, 12f, 8, Color.white, TextAnchor.MiddleCenter);
+            }
+            focusActions.Add(() => phone.AnswerIncoming());
+            focusActions.Add(() => phone.DeclineIncoming());
         }
 
         void OnMessageReceived(Conversation conversation, PhoneMessage message)
@@ -125,7 +203,9 @@ namespace TheLastDelivery
                 phone = PhoneSystem.Instance;
                 if (phone == null) return;
                 phone.MessageReceived += OnMessageReceived;
+                phone.IncomingMissed += OnIncomingMissed;
             }
+            UpdateIncomingCall();
 
             if (GameInput.PhonePressed())
             {
@@ -189,6 +269,22 @@ namespace TheLastDelivery
                 if (GameInput.BackPressed() || GameInput.ConfirmPressed()) EndCall();
                 return;
             }
+            if (screen == Screen.Incoming)
+            {
+                if (GameInput.LeftPressed() || GameInput.UpPressed()) MoveSelection(-1);
+                if (GameInput.RightPressed() || GameInput.DownPressed()) MoveSelection(1);
+                if (GameInput.ConfirmPressed() && selected >= 0 && selected < focusActions.Count)
+                {
+                    Tick();
+                    focusActions[selected]?.Invoke();
+                }
+                else if (GameInput.BackPressed())
+                {
+                    if (phone.IncomingConnected) phone.EndIncoming();
+                    else phone.DeclineIncoming();
+                }
+                return;
+            }
 
             bool up = GameInput.UpPressed(), down = GameInput.DownPressed();
             bool left = GameInput.LeftPressed(), right = GameInput.RightPressed();
@@ -243,7 +339,7 @@ namespace TheLastDelivery
         void ShowToast(string text)
         {
             toast = text;
-            toastTimer = 1.8f;
+            toastTimer = Mathf.Max(1.8f, text.Length * 0.06f);
         }
 
         void Navigate(Screen next)
@@ -289,6 +385,7 @@ namespace TheLastDelivery
                 s += "|t" + (int)(Time.time * 3f) % 3;
             if (phone.ActiveOrder != null) s += "|o" + Mathf.CeilToInt(phone.ActiveOrder.secondsLeft);
             if (screen == Screen.Calling) s += "|c" + (int)callTimer + callOutcome;
+            if (screen == Screen.Incoming) s += "|i" + phone.IncomingCaller + phone.IncomingConnected + (int)phone.IncomingSeconds + (int)(Time.time * 2f) % 4;
             return s;
         }
 
@@ -310,6 +407,7 @@ namespace TheLastDelivery
                 case Screen.FoodMenu: BuildFoodMenu(); break;
                 case Screen.FoodCheckout: BuildFoodCheckout(); break;
                 case Screen.FoodStatus: BuildFoodStatus(); break;
+                case Screen.Incoming: BuildIncoming(); break;
             }
 
             if (selectLast)
@@ -389,7 +487,13 @@ namespace TheLastDelivery
             {
                 case PhoneGraphics.AppIcon.Messages: Navigate(Screen.Messages); break;
                 case PhoneGraphics.AppIcon.Phone: Navigate(Screen.Contacts); break;
-                case PhoneGraphics.AppIcon.Food: Navigate(Screen.FoodHome); break;
+                case PhoneGraphics.AppIcon.Food:
+                    // Aktif sipariş varsa takip edilebilsin; yoksa önce görevler bitmeli.
+                    if (!phone.OrderingAllowed && (phone.ActiveOrder == null || !phone.ActiveOrder.IsActive))
+                        ShowToast(phone.orderBlockedReason);
+                    else
+                        Navigate(Screen.FoodHome);
+                    break;
                 case PhoneGraphics.AppIcon.Camera: ShowToast("Camera is not available."); break;
                 case PhoneGraphics.AppIcon.Photos: ShowToast("No photos."); break;
                 case PhoneGraphics.AppIcon.Clock: ShowToast("No alarms set."); break;
@@ -715,6 +819,8 @@ namespace TheLastDelivery
             else if (callOutcome != null)
             {
                 outcomeTimer -= dt;
+                // Konuşma (seçmeli diyalog) sürerken arama kapanmaz.
+                if (phone.holdCall) outcomeTimer = Mathf.Max(outcomeTimer, 1.5f);
                 if (outcomeTimer <= 0f) EndCall();
             }
         }
@@ -854,7 +960,7 @@ namespace TheLastDelivery
                 }
                 else
                 {
-                    ShowToast("You already have an active order.");
+                    ShowToast(phone.OrderingAllowed ? "You already have an active order." : phone.orderBlockedReason);
                 }
             });
         }
@@ -954,7 +1060,8 @@ namespace TheLastDelivery
             var canvasObject = new GameObject("PhoneCanvas");
             canvasObject.transform.SetParent(transform, false);
             var canvas = canvasObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            // Yazılar ekranın gerçek çözünürlüğünde çizilir: oyun dünyası pikselli, yazılar okunaklı.
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.worldCamera = targetCamera;
             canvas.planeDistance = 0.12f;
             canvas.sortingOrder = 10;

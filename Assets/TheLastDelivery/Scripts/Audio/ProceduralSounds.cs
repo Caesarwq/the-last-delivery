@@ -4,8 +4,8 @@ using UnityEngine;
 namespace TheLastDelivery
 {
     /// <summary>
-    /// Gerçek ses dosyaları gelene kadar kullanılan, kodla üretilmiş basit sesler.
-    /// Her ses ilk istendiğinde bir kez üretilir. İleride gerçek ses dosyası atanınca bunlar kullanılmaz.
+    /// Oyunun sesleri. Önce Resources/TLDAudio klasöründeki kaliteli ses dosyalarını (tools/gen_audio.py ile üretildi) yükler;
+    /// dosya yoksa kodla basit bir yedek ses üretir. Kendi ses dosyanı aynı adla o klasöre koyarsan onu kullanır.
     /// </summary>
     public static class ProceduralSounds
     {
@@ -20,7 +20,7 @@ namespace TheLastDelivery
             get
             {
                 if (engine == null)
-                    engine = Make("Engine", 1f, t =>
+                    engine = Load("engine") ?? Make("Engine", 1f, t =>
                     {
                         float rumble = Mathf.Sin(2f * Mathf.PI * 38f * t) * 0.35f + Mathf.Sin(2f * Mathf.PI * 76f * t) * 0.18f;
                         float chug = 0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 12f * t);
@@ -35,7 +35,7 @@ namespace TheLastDelivery
             get
             {
                 if (dingDong == null)
-                    dingDong = Make("DingDong", 1.8f, t => (Bell(t, 659.25f, 0f) + Bell(t, 523.25f, 0.55f)) * 0.45f);
+                    dingDong = Load("doorbell") ?? Make("DingDong", 1.8f, t => (Bell(t, 659.25f, 0f) + Bell(t, 523.25f, 0.55f)) * 0.45f);
                 return dingDong;
             }
         }
@@ -45,7 +45,7 @@ namespace TheLastDelivery
             get
             {
                 if (vibrate == null)
-                    vibrate = Make("Vibrate", 0.7f, t =>
+                    vibrate = Load("vibrate") ?? Make("Vibrate", 0.7f, t =>
                     {
                         bool on = t < 0.25f || (t > 0.4f && t < 0.65f);
                         if (!on) return 0f;
@@ -61,7 +61,7 @@ namespace TheLastDelivery
             get
             {
                 if (notification == null)
-                    notification = Make("Notification", 0.35f, t =>
+                    notification = Load("notification") ?? Make("Notification", 0.35f, t =>
                     {
                         if (t < 0.12f) return Mathf.Sin(2f * Mathf.PI * 880f * t) * 0.3f * (1f - t / 0.12f);
                         if (t > 0.15f && t < 0.33f) return Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.3f * (1f - (t - 0.15f) / 0.18f);
@@ -75,7 +75,7 @@ namespace TheLastDelivery
         {
             get
             {
-                if (click == null) click = Make("Click", 0.05f, t => Noise() * Mathf.Exp(-t * 120f) * 0.6f);
+                if (click == null) click = Load("click") ?? Make("Click", 0.05f, t => Noise() * Mathf.Exp(-t * 120f) * 0.6f);
                 return click;
             }
         }
@@ -85,7 +85,7 @@ namespace TheLastDelivery
             get
             {
                 if (doorOpen == null)
-                    doorOpen = Make("DoorOpen", 0.7f, t =>
+                    doorOpen = Load("door_open") ?? Make("DoorOpen", 0.7f, t =>
                     {
                         float freq = 170f + 60f * Mathf.Sin(2f * Mathf.PI * 3f * t);
                         float saw = 2f * ((t * freq) % 1f) - 1f;
@@ -100,7 +100,7 @@ namespace TheLastDelivery
             get
             {
                 if (doorClose == null)
-                    doorClose = Make("DoorClose", 0.35f, t =>
+                    doorClose = Load("door_close") ?? Make("DoorClose", 0.35f, t =>
                         Mathf.Sin(2f * Mathf.PI * 70f * t) * Mathf.Exp(-t * 18f) * 0.7f + Noise() * Mathf.Exp(-t * 40f) * 0.4f);
                 return doorClose;
             }
@@ -111,7 +111,7 @@ namespace TheLastDelivery
             get
             {
                 if (locked == null)
-                    locked = Make("Locked", 0.4f, t =>
+                    locked = Load("locked") ?? Make("Locked", 0.4f, t =>
                     {
                         float v = 0f;
                         foreach (float start in new[] { 0f, 0.12f, 0.24f })
@@ -128,10 +128,68 @@ namespace TheLastDelivery
             get
             {
                 if (ringback == null)
-                    ringback = Make("Ringback", 3f, t =>
+                    ringback = Load("ringback") ?? Make("Ringback", 3f, t =>
                         t < 2f ? (Mathf.Sin(2f * Mathf.PI * 440f * t) + Mathf.Sin(2f * Mathf.PI * 480f * t)) * 0.12f : 0f);
                 return ringback;
             }
+        }
+
+        static AudioClip knock, knockSlow, stingUnknown, stingArrival;
+        static readonly System.Collections.Generic.Dictionary<string, AudioClip[]> steps = new System.Collections.Generic.Dictionary<string, AudioClip[]>();
+
+        /// <summary>Kapıya üç kez vurma.</summary>
+        public static AudioClip Knock => knock != null ? knock : (knock = Load("knock") ?? Make("Knock", 1.2f, t =>
+        {
+            float v = 0f;
+            foreach (float start in new[] { 0f, 0.28f, 0.56f })
+                if (t >= start) v += Mathf.Sin(2f * Mathf.PI * 110f * (t - start)) * Mathf.Exp(-(t - start) * 30f);
+            return v * 0.6f;
+        }));
+
+        /// <summary>Yavaş, iki kez vurma (daha tedirgin edici).</summary>
+        public static AudioClip KnockSlow => knockSlow != null ? knockSlow : (knockSlow = Load("knock_slow") ?? Knock);
+
+        public static AudioClip StingUnknown => stingUnknown != null ? stingUnknown : (stingUnknown = Load("sting_unknown"));
+        public static AudioClip StingArrival => stingArrival != null ? stingArrival : (stingArrival = Load("sting_arrival"));
+
+        /// <summary>Ayak sesi: kind = wood, carpet, concrete, grass. Her seferinde rastgele bir varyasyon.</summary>
+        public static AudioClip Step(string kind)
+        {
+            if (!steps.TryGetValue(kind, out var clips))
+            {
+                var list = new System.Collections.Generic.List<AudioClip>();
+                for (int i = 1; i <= 8; i++)
+                {
+                    var c = Load("step_" + kind + "_" + i);
+                    if (c != null) list.Add(c);
+                }
+                clips = list.ToArray();
+                steps[kind] = clips;
+            }
+            return clips.Length == 0 ? null : clips[UnityEngine.Random.Range(0, clips.Length)];
+        }
+
+        /// <summary>Resources/TLDAudio içinden ses dosyası yükler; yoksa null döner.</summary>
+        public static AudioClip Load(string name)
+        {
+            var clip = Resources.Load<AudioClip>("TLDAudio/" + name);
+            if (clip == null) return null;
+            // Ses verisi bellekte değilse (Play'den çıkınca Unity boşaltabiliyor) çalarken sessiz kalmasın diye yüklenir.
+            if (clip.loadState != AudioDataLoadState.Loaded && clip.loadState != AudioDataLoadState.Loading) clip.LoadAudioData();
+            return clip;
+        }
+
+        /// <summary>
+        /// Projede "Enter Play Mode" hızlı ayarlı (domain reload kapalı): statik önbellek bir önceki Play'den kalır.
+        /// O sesler Play'den çıkarken boşaltılmış olabildiği için bazen hiç ses gelmiyordu (yeniden derleyince düzeliyordu).
+        /// Her Play başında önbellek temizlenir, sesler yeniden yüklenir.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            dingDong = vibrate = notification = click = doorOpen = doorClose = locked = ringback = engine = null;
+            knock = knockSlow = stingUnknown = stingArrival = null;
+            steps.Clear();
         }
 
         // ---------- Yardımcılar ----------

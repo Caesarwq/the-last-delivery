@@ -63,8 +63,9 @@ namespace TheLastDelivery
             display = cam.GetComponent<PS2Display>();
             if (display != null)
             {
-                vignetteBefore = display.vignette;
-                display.vignette = 1f;
+                vignetteBefore = display.pixelHeight;
+                display.peephole = 1f;
+                display.pixelHeight = Mathf.RoundToInt(display.pixelHeight * 0.8f); // mercekten bakınca daha kaba
             }
 
             yaw = pitch = 0f;
@@ -93,7 +94,11 @@ namespace TheLastDelivery
             cam.transform.localPosition = cameraLocalPosition;
             cam.transform.localRotation = cameraLocalRotation;
             cam.fieldOfView = cameraFov;
-            if (display != null) display.vignette = vignetteBefore;
+            if (display != null)
+            {
+                display.peephole = 0f;
+                display.pixelHeight = Mathf.RoundToInt(vignetteBefore);
+            }
             if (flashlight != null && flashlightWasOn) flashlight.SetOn(true, playSound: false);
 
             if (controller != null) controller.enabled = true;

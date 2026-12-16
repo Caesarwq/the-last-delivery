@@ -11,9 +11,13 @@ namespace TheLastDelivery
         public static bool Peeking;
         /// <summary>Ara sahne, gece geçişi, not okuma veya bir iş yapılırken (ödev, TV...) true olur.</summary>
         public static bool Busy;
+        /// <summary>Ethan yatağın altında veya dolapta saklanıyor.</summary>
+        public static bool Hiding;
+        /// <summary>Saklandığı yer (Daniel'in yapay zekâsı ileride buna bakacak).</summary>
+        public static HideSpot HideSpot;
 
         /// <summary>Dünyadaki nesnelerle etkileşim şu an kapalı mı?</summary>
-        public static bool InteractionBlocked => PhoneOpen || Peeking || Busy;
+        public static bool InteractionBlocked => PhoneOpen || Peeking || Busy || Hiding;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetOnPlay()
@@ -21,6 +25,8 @@ namespace TheLastDelivery
             PhoneOpen = false;
             Peeking = false;
             Busy = false;
+            Hiding = false;
+            HideSpot = null;
         }
     }
 }

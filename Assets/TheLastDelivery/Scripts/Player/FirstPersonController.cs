@@ -43,6 +43,8 @@ namespace TheLastDelivery
         [Header("Durum")]
         public bool canMove = true;
         public bool canLook = true;
+        [Tooltip("Açıkken kamerayı başka bir script yönetir (ev işi yaparken kamera masaya bakar). Oyuncu hareket edemez.")]
+        public bool cinematic;
 
         public bool IsSprinting { get; private set; }
         public bool IsCrouching { get; private set; }
@@ -72,6 +74,7 @@ namespace TheLastDelivery
         void Update()
         {
             HandleCursor();
+            if (cinematic) return;
             if (canLook && Cursor.lockState == CursorLockMode.Locked) Look();
             Move();
             UpdateHeight();
@@ -82,6 +85,19 @@ namespace TheLastDelivery
         {
             if (GameInput.PausePressed()) SetCursorLocked(false);
             else if (Cursor.lockState != CursorLockMode.Locked && GameInput.ClickPressed()) SetCursorLocked(true);
+        }
+
+        /// <summary>Oyuncuyu bir noktaya ışınlar ve verilen yöne döndürür (bakış düz).</summary>
+        public void TeleportTo(Vector3 position, float yaw)
+        {
+            bool had = controller != null && controller.enabled;
+            if (controller != null) controller.enabled = false;
+            transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+            pitch = 0f;
+            verticalVelocity = 0f;
+            if (cameraPivot != null) cameraPivot.localRotation = Quaternion.identity;
+            if (controller != null) controller.enabled = had;
+            Physics.SyncTransforms();
         }
 
         public static void SetCursorLocked(bool locked)

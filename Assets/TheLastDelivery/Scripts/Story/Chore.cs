@@ -31,6 +31,18 @@ namespace TheLastDelivery
             public bool completesObjective = true;
             [Tooltip("Doluysa ekran kararmak yerine bu kâğıt not gösterilir.")]
             [TextArea(3, 10)] public string noteText;
+
+            [Header("Görünüm")]
+            [Tooltip("Doluysa iş yapılırken kamera buraya gider ve bu yöne bakar (örn. masaya eğilip ödev yapmak). Boşsa ekran kararır.")]
+            public Transform view;
+            [Tooltip("İş beklerken görünen eşyalar (kirli tabaklar, dolu çöp poşeti). İş yapılınca kaybolur.")]
+            public GameObject[] pendingObjects = new GameObject[0];
+            [Tooltip("Açıksa bekleyen eşyalar görev listeye eklenmeden, gecenin başından görünür (kirli tabaklar gibi).")]
+            public bool showBeforeListed;
+            [Tooltip("Sadece iş yapılırken görünen eşyalar (açık defter ve kalem, ekran ışığı).")]
+            public GameObject[] doingObjects = new GameObject[0];
+            [Tooltip("İş bitince görünen eşyalar (katlanmış çamaşır, kapalı defter).")]
+            public GameObject[] doneObjects = new GameObject[0];
         }
 
         public Task[] tasks = new Task[0];
@@ -48,6 +60,35 @@ namespace TheLastDelivery
         }
 
         public string Prompt => CurrentTask?.prompt;
+
+        void Start()
+        {
+            foreach (var task in tasks)
+            {
+                SetActive(task.doingObjects, false);
+                SetActive(task.pendingObjects, false);
+                SetActive(task.doneObjects, false);
+            }
+        }
+
+        void Update()
+        {
+            var director = NightDirector.Instance;
+            if (director == null) return;
+            foreach (var task in tasks)
+            {
+                if (director.IsDoing(task)) continue;
+                SetActive(task.pendingObjects, director.IsPending(task));
+                SetActive(task.doneObjects, director.IsDone(task.objectiveId) && director.IsTonight(task.objectiveId));
+            }
+        }
+
+        public static void SetActive(GameObject[] objects, bool active)
+        {
+            if (objects == null) return;
+            foreach (var go in objects)
+                if (go != null && go.activeSelf != active) go.SetActive(active);
+        }
 
         public void Interact(Interactor interactor)
         {

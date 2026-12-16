@@ -13,15 +13,19 @@ namespace TheLastDelivery
     public class PS2Display : MonoBehaviour
     {
         [Header("Çözünürlük")]
-        [Tooltip("Dikey piksel sayısı. PS2 oyunlarının çoğu 448 civarındaydı. Daha kaba görüntü için 336 veya 240 dene.")]
-        public int verticalResolution = 448;
+        [Tooltip("Dikey piksel sayısı. Küçüldükçe pikseller büyür (eski konsol görünümü). 240 = belirgin pikseller, 448 = PS2 netliği.")]
+        public int pixelHeight = 240;
+        public int verticalResolution { get => pixelHeight; set => pixelHeight = value; }
 
         [Header("Ekran efekti")]
         public Shader screenShader;
         [Tooltip("Kanal başına renk kademesi. 32 = PS2'nin 16 bit modu gibi.")]
         [Range(2f, 256f)] public float colorLevels = 32f;
         [Range(0f, 1f)] public float ditherStrength = 0.6f;
-        [Range(0f, 1f)] public float vignette = 0.35f;
+        [Tooltip("Ekran kenarlarının kararması. 0.12 = çok hafif; kapı deliğinde geçici olarak 1 (tam daire).")]
+        [Range(0f, 1f)] public float vignetteAmount = 0.12f;
+        /// <summary>Kodun kullandığı ad (kapı deliği geçici olarak 1 yapar).</summary>
+        public float vignette { get => vignetteAmount; set => vignetteAmount = value; }
         [Range(0f, 0.2f)] public float grain = 0.03f;
         [Range(0f, 0.5f)] public float scanlines = 0.06f;
 
@@ -39,6 +43,10 @@ namespace TheLastDelivery
         static readonly int VignetteId = Shader.PropertyToID("_Vignette");
         static readonly int GrainId = Shader.PropertyToID("_Grain");
         static readonly int ScanlinesId = Shader.PropertyToID("_Scanlines");
+        static readonly int PeepholeId = Shader.PropertyToID("_Peephole");
+
+        /// <summary>1 = kapı deliği görünümü (yuvarlak çerçeve, balık gözü). Peephole açar/kapatır.</summary>
+        [System.NonSerialized] public float peephole;
 
         void OnEnable()
         {
@@ -73,6 +81,7 @@ namespace TheLastDelivery
                 screenMaterial.SetFloat(VignetteId, vignette);
                 screenMaterial.SetFloat(GrainId, grain);
                 screenMaterial.SetFloat(ScanlinesId, scanlines);
+                screenMaterial.SetFloat(PeepholeId, peephole);
             }
         }
 

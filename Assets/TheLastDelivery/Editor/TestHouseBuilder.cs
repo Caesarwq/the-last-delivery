@@ -9,10 +9,10 @@ namespace TheLastDelivery.EditorTools
 {
     /// <summary>
     /// Üst menüye "The Last Delivery > Evi ve Mahalleyi Kur" komutunu ekler.
-    /// Tek tıkla Miller ailesinin iki katlı evini (odalar, merdiven, garaj, pencereler, kapılar, mobilya yer tutucuları),
+    /// Tek tıkla Miller ailesinin evini (iki kat + bodrum, garaj, pencereler, kapılar, eşyalar),
     /// önündeki sokağı ve uzaktan görünen ama girilemeyen komşu evleri kurar.
     /// Oyuncu sadece ev, bahçe ve evin önündeki sokakta dolaşabilir; dışı görünmez duvarlarla kapalıdır.
-    /// Plan (metre): ev x -6..6, z 0..10, ön cephe sokağa (-z) bakar. Garaj sağda x 6..10, z 0..7.
+    /// Plan (metre): ev x -6..6, z 0..11, ön cephe sokağa (-z) bakar. Garaj sağda x 6..10, z 3.5..11. Bodrum y -2.75.
     /// </summary>
     public static class TestHouseBuilder
     {
@@ -44,10 +44,14 @@ namespace TheLastDelivery.EditorTools
         // Malzemeler
         static Material sidingWhite, sidingBlue, sidingYellow, sidingGreen, roofDark, roofBrown;
         static Material paint, paintBlue, wallpaper, woodFloor, carpet, tileFloor, tileBath, concrete, asphalt, road, grass;
+        static Material doorFrameMat;
         static Material fence, doorWhite, doorRed, garageDoor, glass, windowLit, bark, leaves, metal, fabric, fabricBlue;
         static Material counter, woodFurniture, brick, screenGlow, white, paperBag;
         static Material tailLight, danielJacket, danielPants, danielSkin;
-        static Material sidingGray, doorNavy, curtain, fabricGray;
+        static Material sidingGray, doorNavy, curtain, fabricGray, clearGlass, keyBrass, keyholeBlack;
+        // Koyu ve soğuk iç mekân paleti (Mert'in tarifi): koyu gri, füme, kırık beyaz, koyu kahve, siyaha yakın ahşap.
+        static Material wallDark, wallSmoke, wallOffWhite, wallPale, wallKitchen, woodDark, woodStairs, walnut;
+        static Material tileGray, tileBathDark, floorBlack, counterBlack, cabinetDark, concreteRaw, curtainBrown, fabricDark, doorDark;
 
         // Sistemlerin birbirine bağlanması için sahne kurulurken tutulan referanslar.
         static Doorbell frontDoorbell;
@@ -72,6 +76,7 @@ namespace TheLastDelivery.EditorTools
             root = null;
             Debug.Log("The Last Delivery: Oyun klasörü: " + Root);
             missingTextures.Clear();
+            createdMaterials.Clear();
 
             ProcMesh.Prepare();
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -83,6 +88,8 @@ namespace TheLastDelivery.EditorTools
             var lights = Group("Lights", world);
 
             foundProps.Clear();
+            windows.Clear();
+            propMaterials.Clear();
             missingProps.Clear();
 
             // Daniel'in modeli, içe aktarma duraklatılmadan önce bulunur.
@@ -96,12 +103,15 @@ namespace TheLastDelivery.EditorTools
                 BuildHouseShell(house);
                 BuildGroundFloor(Group("GroundFloor", house), lights);
                 BuildUpperFloor(Group("UpperFloor", house), lights);
+                BuildBasement(Group("Basement", house), lights);
                 BuildGarage(Group("Garage", house), lights);
                 BuildYard(Group("Yard", world), lights);
                 BuildNeighbors(neighborhood);
                 BuildStreetProps(neighborhood, lights);
                 BuildBoundaries(Group("Boundaries", world));
                 BuildChores(Group("Chores", world));
+                BuildHideSpots(Group("HideSpots", world));
+                BuildCurtains(Group("Curtains", world));
                 BuildCourier(Group("Courier", world));
             }
             finally
@@ -115,6 +125,8 @@ namespace TheLastDelivery.EditorTools
             // Oyuncu: üst kattaki kendi odasında (ön cephe, sağ), masasına bakarak başlar.
             GameObject player = BuildPlayer(new Vector3(2.9f, F1, 2.4f), 0f);
             BuildSystems(player);
+            // Her lamba için duvara ışık düğmesi (sahneye kaydedilir; Scene görünümünde taşınabilir).
+            TheLastDelivery.LightSwitch.SpawnAll();
 
             EnsureFolder(Root + "/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -157,7 +169,7 @@ namespace TheLastDelivery.EditorTools
             doorWhite = Mat("Door_White", "door_white", new Vector2(DoorW - 0.04f, DoorH - 0.05f));
             doorRed = Mat("Door_Red", "door_red", new Vector2(DoorW - 0.04f, DoorH - 0.05f));
             garageDoor = Mat("Garage_Door", "garage_door", new Vector2(3f, 2.4f));
-            glass = Mat("Glass_Night", "glass_night", new Vector2(1.5f, 1.5f), smoothness: 0.9f);
+            glass = Mat("Glass_Night", "glass_night", new Vector2(1.5f, 1.5f), smoothness: 0.5f);
             windowLit = Mat("Window_Lit", "window_lit", new Vector2(1.2f, 1.2f), unlit: true);
             bark = Mat("Bark", "bark", new Vector2(1f, 2f));
             leaves = Mat("Leaves", "leaves", new Vector2(2f, 2f));
@@ -168,16 +180,67 @@ namespace TheLastDelivery.EditorTools
             woodFurniture = Mat("Wood_Furniture", "wood_furniture", new Vector2(1f, 1f), smoothness: 0.2f);
             brick = Mat("Brick", "brick", new Vector2(1.5f, 1.5f));
             white = Mat("White_Plastic", "paint_wall", new Vector2(1f, 1f), tint: new Color(1.15f, 1.15f, 1.15f), smoothness: 0.4f);
+            doorFrameMat = white; // kapı pervazları pencere çerçeveleriyle aynı beyaz
             screenGlow = Mat("Screen_Glow", null, Vector2.one, tint: new Color(0.45f, 0.65f, 1f), unlit: true);
             paperBag = Mat("Paper_Bag", "fabric", new Vector2(0.5f, 0.5f), tint: new Color(1.4f, 1.1f, 0.75f));
             sidingGray = Mat("Siding_Gray", "siding_white", m2, tint: new Color(0.74f, 0.76f, 0.79f));
             doorNavy = Mat("Door_Navy", "door_white", new Vector2(DoorW - 0.04f, DoorH - 0.05f), tint: new Color(0.2f, 0.26f, 0.46f));
-            curtain = Mat("Curtain", "fabric", new Vector2(1f, 1f), tint: new Color(1.3f, 1.25f, 1.12f));
             fabricGray = Mat("Fabric_Gray", "fabric", new Vector2(1f, 1f), tint: new Color(0.7f, 0.71f, 0.74f));
             tailLight = Mat("Car_TailLight", null, Vector2.one, tint: new Color(0.9f, 0.08f, 0.05f), unlit: true);
             danielJacket = Mat("Daniel_Placeholder_Jacket", "fabric", Vector2.one, tint: new Color(0.16f, 0.16f, 0.18f));
             danielPants = Mat("Daniel_Placeholder_Pants", "fabric", Vector2.one, tint: new Color(0.25f, 0.27f, 0.35f));
             danielSkin = Mat("Daniel_Placeholder_Skin", null, Vector2.one, tint: new Color(0.78f, 0.62f, 0.52f));
+            clearGlass = TransparentMat("Glass_Clear_V2", new Color(0.8f, 0.9f, 1f, 0.06f));
+            // Not: aynı malzeme kurulum sırasında iki kez oluşturulursa ilki bozulur (mor görünür); bu yüzden hepsi burada bir kez yaratılır.
+            keyBrass = Mat("Key_Brass", null, Vector2.one, tint: new Color(0.78f, 0.62f, 0.3f), smoothness: 0.6f);
+            keyholeBlack = Mat("Keyhole_Black", null, Vector2.one, tint: new Color(0.02f, 0.02f, 0.02f));
+
+            Vector2 m3 = new Vector2(3f, 3f);
+            wallDark = Mat("Paint_DarkGray", "paint_wall", m3, tint: new Color(0.45f, 0.46f, 0.49f));
+            wallSmoke = Mat("Paint_Smoke", "paint_wall", m3, tint: new Color(0.63f, 0.63f, 0.65f));
+            wallOffWhite = Mat("Paint_OffWhite", "paint_wall", m3, tint: new Color(0.86f, 0.84f, 0.8f));
+            wallPale = Mat("Paint_PaleGray", "paint_wall", m3, tint: new Color(0.76f, 0.76f, 0.77f));
+            wallKitchen = Mat("Paint_KitchenBeige", "paint_wall", m3, tint: new Color(0.68f, 0.6f, 0.5f));
+            woodDark = Mat("Floor_WoodDark", "wood_floor", new Vector2(2f, 2f), tint: new Color(0.45f, 0.36f, 0.31f), smoothness: 0.22f);
+            woodStairs = Mat("Wood_NearBlack", "wood_furniture", Vector2.one, tint: new Color(0.36f, 0.29f, 0.25f), smoothness: 0.2f);
+            walnut = Mat("Wood_Walnut", "wood_furniture", Vector2.one, tint: new Color(0.62f, 0.46f, 0.35f), smoothness: 0.2f);
+            tileGray = Mat("Floor_TileGray", "tile_floor", new Vector2(1.2f, 1.2f), tint: new Color(0.52f, 0.53f, 0.55f), smoothness: 0.25f);
+            tileBathDark = Mat("Tile_BathDark", "tile_bath", new Vector2(1.2f, 1.2f), tint: new Color(0.4f, 0.42f, 0.45f), smoothness: 0.3f);
+            floorBlack = Mat("Floor_BathBlack", "tile_floor", new Vector2(1.2f, 1.2f), tint: new Color(0.17f, 0.17f, 0.18f), smoothness: 0.3f);
+            counterBlack = Mat("Counter_Black", "counter", Vector2.one, tint: new Color(0.2f, 0.2f, 0.21f), smoothness: 0.4f);
+            cabinetDark = Mat("Cabinet_DarkBrown", "wood_furniture", Vector2.one, tint: new Color(0.42f, 0.32f, 0.25f), smoothness: 0.15f);
+            concreteRaw = Mat("Concrete_Basement", "concrete", m3, tint: new Color(0.62f, 0.62f, 0.6f));
+            curtain = Mat("Curtain_DarkGray", "curtain_fabric", new Vector2(0.5f, 2.4f), tint: new Color(0.4f, 0.4f, 0.43f));
+            curtainBrown = Mat("Curtain_Brown", "curtain_fabric", new Vector2(0.5f, 2.4f), tint: new Color(0.55f, 0.42f, 0.31f));
+            fabricDark = Mat("Fabric_DarkGray", "fabric", Vector2.one, tint: new Color(0.4f, 0.41f, 0.44f));
+            doorDark = Mat("Door_DarkWood", "door_white", new Vector2(DoorW - 0.04f, DoorH - 0.05f), tint: new Color(0.42f, 0.35f, 0.3f));
+        }
+
+        /// <summary>
+        /// Saydam cam: dışarısı net görünür, çok hafif mavimsi. URP Lit'in saydam ayarları koddan her zaman
+        /// tutmadığı için (cam süt gibi kalıyordu) her projede saydam çalışan basit bir gölgelendirici kullanılır.
+        /// </summary>
+        static Material TransparentMat(string name, Color color)
+        {
+            string folder = Root + "/Generated/Materials";
+            EnsureFolder(folder);
+            string path = folder + "/" + name + ".mat";
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(shader);
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.shader = shader;
+            m.color = color;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            createdMaterials[path] = m;
+            EditorUtility.SetDirty(m);
+            return m;
         }
 
         static Material Mat(string name, string texture, Vector2 worldSize, Color? tint = null, bool unlit = false, float smoothness = 0.08f)
@@ -189,7 +252,10 @@ namespace TheLastDelivery.EditorTools
             Shader shader = Shader.Find(unlit ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find(unlit ? "Unlit/Texture" : "Standard");
 
-            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            // Kurulum sırasında içe aktarma duraklatıldığı için yeni yaratılan malzeme diskten okunamaz;
+            // aynı adla ikinci kez yaratılırsa ilki bozulur ve mor görünür. Bu yüzden bu kurulumda yaratılanlar hatırlanır.
+            if (!createdMaterials.TryGetValue(path, out var material) || material == null)
+                material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material == null)
             {
                 material = new Material(shader);
@@ -199,6 +265,7 @@ namespace TheLastDelivery.EditorTools
             {
                 material.shader = shader;
             }
+            createdMaterials[path] = material;
 
             Texture2D tex = texture == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(TextureFolder + "/" + texture + ".png");
             if (texture != null && tex == null)
@@ -247,38 +314,55 @@ namespace TheLastDelivery.EditorTools
         static Opening WindowOp(float start, float end, float bottom = 0.9f, float top = 2.1f, bool hasGlass = true)
             => new Opening(start, end, bottom, top, hasGlass);
 
+        // Ev planı (Mert'in 2026-12-16 tarifi). Ev x -6..6, z 0..D; ön cephe sokağa (-z) bakar.
+        // Alt kat: ortada dar uzun giriş holü (merdiven kapının karşısında, altında depo dolabı), solda salon (iki kat yüksekliğinde),
+        // sağda yemek odası, arkasında mutfak; holün devamı arka koridor (çamaşır odası, bodrum kapısı, arka kapı).
+        // Garaj sağda, arkaya doğru (x 6..10, z GZ..D), mutfaktan kapıyla girilir.
+        // Üst kat: dar koridor; önde Ethan'ın odası, garaj tarafında banyo (penceresi garaj çatısına), arkada misafir odası,
+        // karşısında ebeveyn odası. Bodrum salonun ve çamaşır odasının altında.
+        const float D = 11f;           // evin derinliği
+        const float GZ = 3.5f;         // garajın ön yüzü
+        const float BF = -2.75f;       // bodrum zemini
+
         static void BuildHouseShell(Transform house)
         {
             var shell = Group("Shell", house);
 
-            // Dış görünüş (Mert'in tarifi): açık gri ahşap kaplama, beyaz pencere çerçeveleri, koyu kahverengi çatı.
-            // Ön cephe (z = 0), dış taraf -z. Kapının yanında salonun geniş pencereleri.
-            ExteriorWall("Front_F0", shell, true, 0f, -6.1f, 6.1f, 0f, F1, -1f, sidingGray, paint,
-                DoorOp(-0.45f), WindowOp(-5.2f, -1.6f, 0.7f, 2.2f), WindowOp(2.5f, 4.5f));
-            ExteriorWall("Front_F1", shell, true, 0f, -6.1f, 6.1f, F1, 2.9f, -1f, sidingGray, paint,
-                WindowOp(-4.5f, -2.8f, 0.9f, 2.0f), WindowOp(-0.4f, 0.4f, 1.0f, 1.8f), WindowOp(2.2f, 4.8f, 0.8f, 2.1f));
+            // Dış görünüş: açık gri ahşap kaplama, beyaz pencere çerçeveleri, koyu kahverengi çatı.
+            // Her duvarın iç yüzü, arkasındaki odanın boyasıyla kaplanır.
+            ExteriorWallRooms("Front_F0", shell, true, 0f, -6.1f, 6.1f, 0f, F1, -1f, sidingGray,
+                new[] { (-6.1f, -1f, wallDark), (-1f, 1.4f, wallSmoke), (1.4f, 6.1f, wallSmoke) },
+                DoorOp(-0.45f), WindowOp(-5.2f, -1.6f, 0.7f, 2.2f), WindowOp(2.5f, 4.8f));
+            ExteriorWallRooms("Front_F1", shell, true, 0f, -6.1f, 6.1f, F1, 2.9f, -1f, sidingGray,
+                new[] { (-6.1f, -1f, wallDark), (-1f, 1.4f, wallSmoke), (1.4f, 6.1f, wallDark) },
+                WindowOp(-0.4f, 0.4f, 1.0f, 1.8f), WindowOp(2.2f, 4.8f, 0.8f, 2.1f)); // salonun üstündeki yüksek pencere kaldırıldı
 
-            // Arka cephe (z = 10), dış taraf +z.
-            ExteriorWall("Back_F0", shell, true, 10f, -6.1f, 6.1f, 0f, F1, 1f, sidingGray, paint,
-                DoorOp(-0.45f), WindowOp(-5f, -4f, 1.2f, 2.0f), WindowOp(3f, 5f, 1.0f, 2.0f));
-            ExteriorWall("Back_F1", shell, true, 10f, -6.1f, 6.1f, F1, 2.9f, 1f, sidingGray, paint,
-                WindowOp(-4.5f, -2.5f), WindowOp(2.5f, 4.5f));
+            // Arka cephe (z = D): arka kapı, lavabonun üstündeki geniş mutfak penceresi.
+            ExteriorWallRooms("Back_F0", shell, true, D, -6.1f, 6.1f, 0f, F1, 1f, sidingGray,
+                new[] { (-6.1f, -1f, wallDark), (-1f, 1.4f, wallSmoke), (1.4f, 6.1f, wallKitchen) },
+                DoorOp(-0.45f), WindowOp(2.4f, 5.0f, 1.05f, 2.0f));
+            ExteriorWallRooms("Back_F1", shell, true, D, -6.1f, 6.1f, F1, 2.9f, 1f, sidingGray,
+                new[] { (-6.1f, -1f, wallSmoke), (-1f, 1.4f, wallSmoke), (1.4f, 6.1f, wallPale) },
+                WindowOp(-4.5f, -2.5f), WindowOp(-0.35f, 0.75f, 1.0f, 2.0f), WindowOp(2.8f, 4.6f));
 
-            // Sol cephe (x = -6), dış taraf -x.
-            ExteriorWall("Left_F0", shell, false, -6f, 0f, 10f, 0f, F1, -1f, sidingGray, paint,
-                WindowOp(0.7f, 1.9f));
-            ExteriorWall("Left_F1", shell, false, -6f, 0f, 10f, F1, 2.9f, -1f, sidingGray, paint,
-                WindowOp(7f, 8.5f));
+            // Sol cephe (x = -6).
+            ExteriorWallRooms("Left_F0", shell, false, -6f, 0f, D, 0f, F1, -1f, sidingGray,
+                new[] { (0f, 6f, wallDark), (6f, D, wallDark) },
+                WindowOp(0.7f, 1.9f), WindowOp(8.4f, 9.3f, 1.4f, 2.1f));
+            ExteriorWallRooms("Left_F1", shell, false, -6f, 0f, D, F1, 2.9f, -1f, sidingGray,
+                new[] { (0f, 6f, wallDark), (6f, D, wallSmoke) }); // salonun üstündeki yüksek pencere kaldırıldı
 
-            // Sağ cephe (x = 6), dış taraf +x. Alt katta mutfaktan garaja kapı, üst katta banyodan garaj çatısına pencere.
-            ExteriorWall("Right_F0", shell, false, 6f, 0f, 10f, 0f, F1, 1f, sidingGray, paint,
-                DoorOp(5.5f), WindowOp(8f, 9.5f, 1.0f, 2.0f));
-            ExteriorWall("Right_F1", shell, false, 6f, 0f, 10f, F1, 2.9f, 1f, sidingGray, paint,
-                WindowOp(5.2f, 6.2f, 0.9f, 1.8f, hasGlass: false));
+            // Sağ cephe (x = 6): yemek odası penceresi, mutfaktan garaja kapı; üstte banyodan garaj çatısına pencere.
+            ExteriorWallRooms("Right_F0", shell, false, 6f, 0f, D, 0f, F1, 1f, sidingGray,
+                new[] { (0f, 4.8f, wallSmoke), (4.8f, D, wallKitchen) },
+                WindowOp(1.0f, 2.6f), DoorOp(8.4f));
+            ExteriorWallRooms("Right_F1", shell, false, 6f, 0f, D, F1, 2.9f, 1f, sidingGray,
+                new[] { (0f, 4.6f, wallDark), (4.6f, 7.4f, wallSmoke), (7.4f, D, wallPale) },
+                WindowOp(5.6f, 6.4f, 0.9f, 1.8f, hasGlass: false), WindowOp(9.0f, 10.2f));
 
             // Üst kat tavanı ve çatı.
-            Block("Ceiling_F1", new Vector3(0f, F1 + 2.85f, 5f), new Vector3(12f, 0.1f, 10f), paint, shell);
-            MeshObject("Roof", ProcMesh.GableRoof(12.8f, 11f, 2.4f), new Vector3(0f, F1 + 2.9f, 5f), roofBrown, shell, collider: false);
+            Block("Ceiling_F1", new Vector3(0f, F1 + 2.85f, D * 0.5f), new Vector3(12f, 0.1f, D), wallOffWhite, shell);
+            MeshObject("Roof", ProcMesh.GableRoof(12.8f, D + 1f, 2.4f), new Vector3(0f, F1 + 2.9f, D * 0.5f), roofBrown, shell, collider: false);
 
             // Ön basamak (veranda) ve temel şeridi.
             Block("Porch", new Vector3(0f, -0.15f, -0.9f), new Vector3(3f, 0.3f, 1.6f), concrete, shell);
@@ -290,24 +374,47 @@ namespace TheLastDelivery.EditorTools
             Prop("WallLamp", new Vector3(-0.85f, 1.75f, -0.18f), new Vector3(0.15f, 0.25f, 0.15f), 180f, windowLit, shell, collider: false);
             Prop("WallLamp", new Vector3(1.0f, 1.75f, -0.18f), new Vector3(0.15f, 0.25f, 0.15f), 180f, windowLit, shell, collider: false);
 
-            // Merdiven boşluğu bırakılmış alt kat tavanı. Boşluk: x 0..1, z 3..7.2
+            // Alt kat tavanları. Merdiven boşluğu x -1..0, z 1.6..5.8 açık. Salonun da normal tavanı var (Mert: iki kat yüksekliği kalktı).
             foreach (var r in new[]
             {
-                new Rect(-6f, 0f, 6f, 10f), new Rect(1f, 0f, 5f, 10f),
-                new Rect(0f, 0f, 1f, 3f), new Rect(0f, 7.2f, 1f, 2.8f)
+                new Rect(-1f, 0f, 2.4f, 1.6f), new Rect(0f, 1.6f, 1.4f, 4.2f), new Rect(-1f, 5.8f, 2.4f, D - 5.8f),
+                new Rect(1.4f, 0f, 4.6f, D), new Rect(-6f, 6f, 5f, D - 6f), new Rect(-6f, 0f, 5f, 6f)
             })
             {
-                Block("Ceiling_F0", new Vector3(r.x + r.width / 2f, H + 0.025f, r.y + r.height / 2f), new Vector3(r.width, 0.05f, r.height), paint, shell);
+                Block("Ceiling_F0", new Vector3(r.x + r.width / 2f, H + 0.025f, r.y + r.height / 2f), new Vector3(r.width, 0.05f, r.height), wallOffWhite, shell);
             }
         }
+
+        struct WindowInfo
+        {
+            public string name;
+            public bool alongX;
+            public float wall, outward, start, end, bottom, top;
+        }
+        static readonly List<WindowInfo> windows = new List<WindowInfo>();
 
         /// <summary>Dışı siding, içi boya olan iki katmanlı dış duvar.</summary>
         static void ExteriorWall(string name, Transform parent, bool alongX, float fixedCoord, float from, float to,
             float baseY, float height, float outward, Material outer, Material inner, params Opening[] openings)
         {
+            ExteriorWallRooms(name, parent, alongX, fixedCoord, from, to, baseY, height, outward, outer,
+                new[] { (from, to, inner) }, openings);
+        }
+
+        /// <summary>
+        /// Dış duvar; iç yüzü odalara göre parçalanır (her parça arkasındaki odanın boyası).
+        /// rooms: duvar ekseni boyunca (başlangıç, bitiş, iç malzeme).
+        /// </summary>
+        static void ExteriorWallRooms(string name, Transform parent, bool alongX, float fixedCoord, float from, float to,
+            float baseY, float height, float outward, Material outer, (float a, float b, Material m)[] rooms, params Opening[] openings)
+        {
             float half = T * 0.5f;
             Wall(name + "_Out", parent, alongX, fixedCoord + outward * half * 0.5f, from, to, baseY, height, half, outer, openings);
-            Wall(name + "_In", parent, alongX, fixedCoord - outward * half * 0.5f, from + 0.1f, to - 0.1f, baseY, height, half, inner, openings);
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                float a = Mathf.Max(rooms[i].a, from + 0.1f), b = Mathf.Min(rooms[i].b, to - 0.1f);
+                Wall(name + "_In" + i, parent, alongX, fixedCoord - outward * half * 0.5f, a, b, baseY, height, half, rooms[i].m, openings);
+            }
 
             foreach (var o in openings)
             {
@@ -318,23 +425,22 @@ namespace TheLastDelivery.EditorTools
                 {
                     Vector3 pos = alongX ? new Vector3(mid, y, fixedCoord) : new Vector3(fixedCoord, y, mid);
                     Vector3 size = alongX ? new Vector3(w, h, 0.03f) : new Vector3(0.03f, h, w);
-                    Block(name + "_Glass", pos, size, glass, parent);
+                    var pane = Block(name + "_Glass", pos, size, clearGlass, parent);
+                    pane.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    windows.Add(new WindowInfo { name = name, alongX = alongX, wall = fixedCoord, outward = outward, start = o.start, end = o.end, bottom = baseY + o.bottom, top = baseY + o.top });
                 }
                 // Beyaz pencere çerçevesi (dış taraf).
-                if (o.glass || o.bottom > 0f)
+                float fz = outward * 0.11f;
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    float fz = outward * 0.11f;
-                    for (int side = -1; side <= 1; side += 2)
-                    {
-                        float edge = (side < 0 ? o.start : o.end) + side * 0.035f;
-                        Vector3 vPos = alongX ? new Vector3(edge, y, fixedCoord + fz) : new Vector3(fixedCoord + fz, y, edge);
-                        Vector3 vSize = alongX ? new Vector3(0.07f, h + 0.14f, 0.05f) : new Vector3(0.05f, h + 0.14f, 0.07f);
-                        Block(name + "_Frame", vPos, vSize, white, parent, collider: false);
-                    }
-                    Vector3 topPos = alongX ? new Vector3(mid, baseY + o.top + 0.035f, fixedCoord + fz) : new Vector3(fixedCoord + fz, baseY + o.top + 0.035f, mid);
-                    Vector3 topSize = alongX ? new Vector3(w + 0.14f, 0.07f, 0.05f) : new Vector3(0.05f, 0.07f, w + 0.14f);
-                    Block(name + "_Frame", topPos, topSize, white, parent, collider: false);
+                    float edge = (side < 0 ? o.start : o.end) + side * 0.035f;
+                    Vector3 vPos = alongX ? new Vector3(edge, y, fixedCoord + fz) : new Vector3(fixedCoord + fz, y, edge);
+                    Vector3 vSize = alongX ? new Vector3(0.07f, h + 0.14f, 0.05f) : new Vector3(0.05f, h + 0.14f, 0.07f);
+                    Block(name + "_Frame", vPos, vSize, white, parent, collider: false);
                 }
+                Vector3 topPos = alongX ? new Vector3(mid, baseY + o.top + 0.035f, fixedCoord + fz) : new Vector3(fixedCoord + fz, baseY + o.top + 0.035f, mid);
+                Vector3 topSize = alongX ? new Vector3(w + 0.14f, 0.07f, 0.05f) : new Vector3(0.05f, 0.07f, w + 0.14f);
+                Block(name + "_Frame", topPos, topSize, white, parent, collider: false);
                 // Pencere denizliği (dış taraf).
                 Vector3 sillPos = alongX ? new Vector3(mid, baseY + o.bottom - 0.03f, fixedCoord + outward * 0.15f)
                                          : new Vector3(fixedCoord + outward * 0.15f, baseY + o.bottom - 0.03f, mid);
@@ -376,250 +482,380 @@ namespace TheLastDelivery.EditorTools
 
         static void BuildGroundFloor(Transform f, Transform lights)
         {
-            // Plan (Mert'in tarifi): ön kapıdan doğrudan salona girilir. Salonun sağında yemek odası,
-            // onun arkasında açık mutfak. Arkada çamaşır odası, bodrum kapısı ve arka kapıya giden koridor.
-            Floor("Floor_Living", -6f, 1f, 0f, 7f, 0f, carpet, f);
-            Floor("Floor_BackHall", -1f, 1f, 7f, 10f, 0f, woodFloor, f);
-            Floor("Floor_Laundry", -6f, -3f, 7f, 10f, 0f, tileBath, f);
-            Floor("Floor_BasementLanding", -3f, -1f, 7f, 10f, 0f, concrete, f);
-            Floor("Floor_Dining", 1f, 6f, 0f, 5f, 0f, woodFloor, f);
-            Floor("Floor_Kitchen", 1f, 6f, 5f, 10f, 0f, tileFloor, f);
+            // ---- Zeminler
+            Floor("Floor_Hall", -1f, 1.4f, 0f, D, 0f, woodDark, f);
+            Floor("Floor_Living", -6f, -1f, 0f, 6f, 0f, woodDark, f);
+            Floor("Floor_Laundry", -6f, -2.2f, 6f, 9.8f, 0f, tileGray, f);
+            Floor("Floor_LivingPassage", -2.2f, -1f, 6f, 9.8f, 0f, woodDark, f);   // salonun arkasından arka koridora geçit
+            Floor("Floor_BasementLanding", -1.9f, -1f, 9.8f, D, 0f, woodDark, f);   // bodrum merdiveninin başı
+            Floor("Floor_Dining", 1.4f, 6f, 0f, 4.8f, 0f, woodDark, f);
+            Floor("Floor_Kitchen", 1.4f, 6f, 4.8f, D, 0f, tileGray, f);
 
-            // İç duvarlar.
-            Wall("Living_Back", f, true, 7f, -5.9f, -1.1f, 0f, H, T, wallpaper, DoorOp(-5f), DoorOp(-2.4f));
-            Wall("Laundry_Basement", f, false, -3f, 7.1f, 9.9f, 0f, H, T, paint);
-            Wall("BackHall_Left", f, false, -1f, 7.1f, 9.9f, 0f, H, T, paint);
-            Wall("Living_Dining", f, false, 1f, 0.1f, 9.9f, 0f, H, T, paint, ArchOp(0.6f, 2.6f), DoorOp(8f));
-            Wall("Dining_Kitchen", f, true, 5f, 1.1f, 5.9f, 0f, H, T, paint, ArchOp(1.6f, 5.2f));
+            // ---- İç duvarlar
+            // Hol ile salon / çamaşır odası / bodrum merdiveni arası.
+            Wall("Hall_Left", f, false, -1f, 0.1f, D - 0.1f, 0f, H, T, wallSmoke, ArchOp(0.25f, 1.5f), ArchOp(6.4f, 7.6f), DoorOp(10.0f));
+            // Hol ile yemek odası / mutfak arası.
+            Wall("Hall_Right", f, false, 1.4f, 0.1f, D - 0.1f, 0f, H, T, wallSmoke, ArchOp(1.0f, 2.6f), DoorOp(7.2f));
+            // Salonun arka duvarı iki kat boyunca (üstte ebeveyn odasının ön duvarı). Şömine buna yaslanır.
+            Wall("Living_Back", f, true, 6f, -5.9f, -1.1f, 0f, F1 + 2.8f, T, wallDark, ArchOp(-2.05f, -1.15f));
+            // Salon çıkmaz sokak olmasın: arka köşesinden dar bir geçitle arka koridora bağlanır; çamaşır odasının kapısı bu geçitte.
+            Wall("Laundry_Passage", f, false, -2.2f, 6.1f, 9.7f, 0f, H, T, wallDark, DoorOp(8.2f));
+            Wall("Laundry_Stairs", f, true, 9.8f, -5.9f, -1.1f, 0f, H, T, wallDark);
+            Wall("Dining_Kitchen", f, true, 4.8f, 1.5f, 5.9f, 0f, H, T, wallSmoke, ArchOp(2.4f, 4.6f));
+            // Salonun üst yarısı (iki kat yüksekliği) ile üst kat koridoru arası.
+            Wall("Living_Hall_Upper", f, false, -1f, 0.1f, 6.1f, H, F1 + 2.85f - H, T, wallSmoke);
 
-            // Kapılar.
+            // ---- Kapılar
             var frontDoor = MakeDoor("FrontDoor", f, new Vector3(-0.45f, 0f, 0f), true, -95f, doorNavy);
             frontDoorRef = frontDoor.GetComponent<TheLastDelivery.Door>();
+            Lockable(frontDoor, Vector3.forward, true);   // içeriden (+Z) kilitlenir, dışarıda anahtar deliği
             BuildFrontDoorExtras(f, frontDoor.transform);
-            MakeDoor("BackDoor", f, new Vector3(-0.45f, 0f, 10f), true, 95f, doorWhite);
-            MakeDoor("KitchenDoor", f, new Vector3(1f, 0f, 8f), false, 95f, doorWhite);
-            MakeDoor("LaundryDoor", f, new Vector3(-5f, 0f, 7f), true, -95f, doorWhite);
-            MakeDoor("BasementDoor", f, new Vector3(-2.4f, 0f, 7f), true, -95f, doorWhite, locked: true);
-            MakeDoor("GarageDoor_Inner", f, new Vector3(6f, 0f, 5.5f), false, 95f, doorWhite);
+            Lockable(MakeDoor("BackDoor", f, new Vector3(-0.45f, 0f, D), true, 95f, doorWhite), Vector3.back, true);
+            MakeDoor("KitchenDoor", f, new Vector3(1.4f, 0f, 7.2f), false, 95f, doorDark);
+            MakeDoor("LaundryDoor", f, new Vector3(-2.2f, 0f, 8.2f), false, -95f, doorDark);
+            MakeDoor("BasementDoor", f, new Vector3(-1f, 0f, 10.0f), false, -95f, doorDark);
+            Lockable(MakeDoor("GarageDoor_Inner", f, new Vector3(6f, 0f, 8.4f), false, 95f, doorWhite), Vector3.left);
 
-            // Merdiven: 15 basamak, her biri 0.2 m yüksek, 0.28 m derin. x 0..1, z 3..7.2. Salondan çıkılır.
+            // ---- Ana merdiven: kapının karşısında, koyu ahşap. 15 basamak (0.2 m yüksek, 0.28 m derin), x -1..0, z 1.6..5.8.
+            // Alçak basamakların altı dolu; yüksek kısmın altında küçük depo dolabı var.
             var stairs = Group("Stairs", f);
             for (int i = 0; i < 15; i++)
             {
-                float top = 0.2f * (i + 1);
-                Block("Step_" + i, new Vector3(0.5f, top * 0.5f, 3f + 0.28f * i + 0.14f), new Vector3(1f, top, 0.28f), woodFloor, stairs);
+                float top = 0.2f * (i + 1), z = 1.6f + 0.28f * i + 0.14f;
+                if (i < 8) Block("Step_" + i, new Vector3(-0.5f, top * 0.5f, z), new Vector3(1f, top, 0.28f), woodStairs, stairs);
+                else Block("Step_" + i, new Vector3(-0.5f, top - 0.11f, z), new Vector3(1f, 0.22f, 0.28f), woodStairs, stairs);
             }
-            Block("Stair_Banister", new Vector3(-0.03f, 1.0f, 5.1f), new Vector3(0.06f, 0.9f, 4.2f), woodFurniture, stairs, collider: false);
+            Block("Stair_Banister", new Vector3(0.03f, 1.0f, 2.3f), new Vector3(0.05f, 0.9f, 1.4f), woodStairs, stairs, collider: false);
+            Block("Stair_Newel", new Vector3(0.03f, 0.55f, 1.62f), new Vector3(0.1f, 1.1f, 0.1f), woodStairs, stairs);
+
+            // Merdiven altı depo dolabı: yan paneli basamakların altına kadar, kapısı holden.
+            const float closetDoorZ = 4.95f, closetDoorW = 0.75f;
+            for (int i = 8; i < 15; i++)
+            {
+                float z0 = 1.6f + 0.28f * i, z1 = z0 + 0.28f, bottom = 0.2f * (i + 1) - 0.22f;
+                void Piece(float a, float b, float y0, float y1)
+                {
+                    if (b - a < 0.01f || y1 - y0 < 0.01f) return;
+                    Block("UnderStairs_Panel", new Vector3(-0.05f, (y0 + y1) * 0.5f, (a + b) * 0.5f), new Vector3(0.1f, y1 - y0, b - a), woodStairs, stairs);
+                }
+                float low = Mathf.Min(bottom, DoorH);
+                Piece(z0, Mathf.Min(z1, closetDoorZ), 0f, low);
+                Piece(Mathf.Max(z0, closetDoorZ + closetDoorW), z1, 0f, low);
+                if (bottom > DoorH) Piece(z0, z1, DoorH, bottom);
+            }
+            Block("UnderStairs_Back", new Vector3(-0.5f, 1.39f, 5.75f), new Vector3(0.9f, 2.78f, 0.1f), woodStairs, stairs);
+            MakeDoor("UnderStairsDoor", f, new Vector3(0f, 0f, closetDoorZ), false, 95f, doorDark, width: closetDoorW);
 
             var furn = Group("Furniture", f);
 
-            // Salon: ortada gri kanepe, karşısında TV, yanında kitaplık; köşede lambader ve aile fotoğrafları.
-            if (HasProp("Rug")) Prop("Rug", new Vector3(-4f, 0f, 3.5f), new Vector3(2.4f, 0.01f, 2.6f), 90f, fabricBlue, furn, collider: false);
-            else Block("Rug", new Vector3(-4f, 0.005f, 3.5f), new Vector3(2.6f, 0.01f, 2.4f), fabricBlue, furn, collider: false);
-            if (HasProp("Armchair")) Prop("Armchair", new Vector3(-3.7f, 0f, 5.7f), new Vector3(0.9f, 0.9f, 0.9f), -120f, fabricGray, furn);
-            Prop("Sofa", new Vector3(-2.55f, 0f, 3.5f), new Vector3(2.4f, 0.85f, 0.9f), -90f, fabricGray, furn);
-            Prop("CoffeeTable", new Vector3(-4f, 0f, 3.5f), new Vector3(1.2f, 0.44f, 0.6f), 90f, woodFurniture, furn);
-            Prop("TVStand", new Vector3(-5.65f, 0f, 3.5f), new Vector3(1.8f, 1.1f, 0.45f), 90f, woodFurniture, furn);
-            if (!HasProp("TVStand"))
-                Block("TV_Screen", new Vector3(-5.41f, 0.92f, 3.5f), new Vector3(0.02f, 0.62f, 1.1f), metal, furn, collider: false);
-            Prop("Bookshelf", new Vector3(-5.68f, 0f, 5.5f), new Vector3(1.2f, 2f, 0.4f), 90f, woodFurniture, furn);
-            Prop("FloorLamp", new Vector3(-5.6f, 0f, 0.5f), new Vector3(0.35f, 1.6f, 0.35f), 0f, metal, furn);
-            Prop("SideTable", new Vector3(-5.6f, 0f, 6.6f), new Vector3(0.5f, 0.7f, 0.5f), 90f, woodFurniture, furn);
-            if (HasProp("WallPhotos")) Prop("WallPhotos", new Vector3(-3.5f, 1.3f, 6.85f), new Vector3(1.2f, 0.7f, 0.05f), 180f, woodFurniture, furn, collider: false);
-            else for (int i = 0; i < 3; i++)
-                Block("FamilyPhoto_" + i, new Vector3(-3.9f + i * 0.45f, 1.55f + (i % 2) * 0.18f, 6.88f), new Vector3(0.3f, 0.36f, 0.03f), woodFurniture, furn, collider: false);
-            Curtains(furn, true, 0.12f, -5.2f, -1.6f, 0f);
+            // ---- Giriş holü: sağda portmanto, ayakkabılık ve anahtarlıklı konsol; duvarda aile fotoğrafları; eski avize.
+            Prop("CoatRack", new Vector3(1.12f, 0f, 0.45f), new Vector3(0.35f, 1.8f, 0.35f), -90f, woodStairs, furn);
+            Prop("ShoeCabinet", new Vector3(1.2f, 0f, 3.4f), new Vector3(1.0f, 0.9f, 0.35f), -90f, woodStairs, furn);
+            Prop("ConsoleTable", new Vector3(1.2f, 0f, 4.75f), new Vector3(1.1f, 0.8f, 0.35f), -90f, walnut, furn);
+            if (HasProp("WallPhotos")) Prop("WallPhotos", new Vector3(1.27f, 1.3f, 4.0f), new Vector3(1.2f, 0.7f, 0.05f), -90f, woodFurniture, furn, collider: false);
+            Prop("Chandelier_Old", new Vector3(0.2f, H - 0.8f, 0.85f), new Vector3(0.55f, 0.8f, 0.55f), 0f, metal, furn, collider: false);
+            // Arka koridorda eski bir halı yolluk.
+            Block("Hall_Runner", new Vector3(0.45f, 0.005f, 8.4f), new Vector3(0.8f, 0.01f, 3.6f), fabricDark, furn, collider: false);
 
-            // Yemek odası: altı kişilik masa, örtü, vazo; dolap.
-            Prop("DiningTable6", new Vector3(3.6f, 0f, 2.5f), new Vector3(1f, 0.76f, 2f), 0f, woodFurniture, furn);
-            if (!HasProp("DiningTable6"))
+            // ---- Salon: koyu gri duvarlar, L koltuk TV'ye bakar, arka duvarda kullanılmayan şömine ve yanında lambader.
+            if (HasProp("Rug")) Prop("Rug", new Vector3(-4.0f, 0f, 3.0f), new Vector3(2.4f, 0.01f, 2.6f), 90f, fabricDark, furn, collider: false);
+            else Block("Rug", new Vector3(-4.0f, 0.005f, 3.0f), new Vector3(2.6f, 0.01f, 2.4f), fabricDark, furn, collider: false);
+            Prop("SofaL", new Vector3(-2.85f, 0f, 3.0f), new Vector3(2.6f, 0.86f, 1.8f), -90f, fabricDark, furn);
+            Prop("ThrowBlanket", new Vector3(-2.6f, 0.48f, 2.0f), new Vector3(0.5f, 0.12f, 0.38f), -80f, fabric, furn, collider: false);
+            Prop("CoffeeTable", new Vector3(-4.3f, 0f, 3.2f), new Vector3(1.2f, 0.44f, 0.6f), 90f, woodStairs, furn);
+            Prop("Mug", new Vector3(-4.2f, 0.44f, 3.5f), new Vector3(0.1f, 0.1f, 0.1f), 30f, white, furn, collider: false);
+            Prop("Remote", new Vector3(-4.35f, 0.44f, 2.95f), new Vector3(0.05f, 0.02f, 0.17f), 20f, metal, furn, collider: false);
+            Prop("Magazines", new Vector3(-4.4f, 0.44f, 3.25f), new Vector3(0.22f, 0.03f, 0.28f), 10f, paintBlue, furn, collider: false);
+            Prop("TVUnit_Walnut", new Vector3(-5.66f, 0f, 3.0f), new Vector3(1.8f, 1.3f, 0.45f), 90f, walnut, furn);
+            if (!HasProp("TVUnit_Walnut"))
+                Block("TV_Screen", new Vector3(-5.68f, 0.96f, 3.0f), new Vector3(0.02f, 0.62f, 1.1f), metal, furn, collider: false);
+            Prop("Fireplace", new Vector3(-4.2f, 0f, 5.7f), new Vector3(1.5f, 1.2f, 0.4f), 180f, brick, furn);
+            Prop("FloorLamp", new Vector3(-2.9f, 0f, 5.55f), new Vector3(0.35f, 1.6f, 0.35f), 0f, metal, furn);
+
+            // ---- Yemek odası: altı kişilik ceviz masa, kumaş sandalyeler, vitrinli dolap, eski duvar saati; avize masanın ortasını aydınlatır.
+            Prop("DiningTable6", new Vector3(3.7f, 0f, 2.4f), new Vector3(1.9f, 0.76f, 1.0f), 0f, walnut, furn);
+            foreach (float x in new[] { 3.1f, 3.7f, 4.3f })
             {
-                Block("TableCloth", new Vector3(3.6f, 0.77f, 2.5f), new Vector3(0.7f, 0.01f, 2.1f), white, furn, collider: false);
-                Block("Vase", new Vector3(3.6f, 0.88f, 2.5f), new Vector3(0.12f, 0.22f, 0.12f), paintBlue, furn, collider: false);
+                Prop("DiningChair", new Vector3(x, 0f, 1.55f), new Vector3(0.46f, 0.9f, 0.5f), 0f, fabricDark, furn);
+                Prop("DiningChair", new Vector3(x, 0f, 3.25f), new Vector3(0.46f, 0.9f, 0.5f), 180f, fabricDark, furn);
             }
-            foreach (float z in new[] { 1.8f, 2.5f, 3.2f })
-            {
-                Prop("DiningChair", new Vector3(2.9f, 0f, z), new Vector3(0.45f, 0.9f, 0.45f), 90f, woodFurniture, furn);
-                Prop("DiningChair", new Vector3(4.3f, 0f, z), new Vector3(0.45f, 0.9f, 0.45f), -90f, woodFurniture, furn);
-            }
-            Prop("Hutch", new Vector3(5.62f, 0f, 2.5f), new Vector3(1.4f, 1.8f, 0.5f), -90f, woodFurniture, furn);
+            Prop("DisplayCabinet", new Vector3(5.3f, 0f, 4.47f), new Vector3(1.0f, 1.85f, 0.42f), 180f, woodStairs, furn);
+            Prop("WallClock", new Vector3(1.95f, 1.75f, 4.68f), new Vector3(0.34f, 0.34f, 0.05f), 180f, white, furn, collider: false);
+            Prop("Chandelier_Dining", new Vector3(3.7f, H - 0.75f, 2.4f), new Vector3(0.8f, 0.75f, 0.8f), 0f, metal, furn, collider: false);
+            if (HasProp("PhotoFrame")) Prop("PhotoFrame", new Vector3(1.53f, 1.35f, 3.7f), new Vector3(0.4f, 0.5f, 0.03f), 90f, woodFurniture, furn, collider: false);
 
-            // Mutfak: beyaz dolaplar, mermer tezgâh, büyük buzdolabı, ortada küçük masa.
-            Prop("KitchenCounter", new Vector3(3.5f, 0f, 9.58f), new Vector3(4.9f, 0.9f, 0.6f), 180f, counter, furn);
-            Prop("UpperCabinets", new Vector3(2.6f, 1.65f, 9.7f), new Vector3(2.4f, 0.7f, 0.35f), 180f, white, furn);
-            Prop("Fridge", new Vector3(5.5f, 0f, 7f), new Vector3(0.8f, 1.9f, 0.75f), -90f, white, furn);
-            if (!HasProp("Fridge"))
-                Block("Fridge_Magnets", new Vector3(5.11f, 1.3f, 7f), new Vector3(0.01f, 0.4f, 0.5f), paperBag, furn, collider: false);
-            if (HasProp("WallClock")) Prop("WallClock", new Vector3(1.12f, 1.9f, 6.5f), new Vector3(0.3f, 0.3f, 0.05f), 90f, white, furn, collider: false);
-            if (HasProp("Calendar")) Prop("Calendar", new Vector3(5.88f, 1.2f, 8.4f), new Vector3(0.3f, 0.45f, 0.02f), -90f, white, furn, collider: false);
-            Prop("KitchenTable", new Vector3(3.1f, 0f, 7.3f), new Vector3(1f, 0.76f, 0.8f), 0f, woodFurniture, furn);
-            Prop("KitchenChair", new Vector3(2.35f, 0f, 7.3f), new Vector3(0.45f, 0.9f, 0.45f), 90f, woodFurniture, furn);
-            Prop("KitchenChair", new Vector3(3.85f, 0f, 7.3f), new Vector3(0.45f, 0.9f, 0.45f), -90f, woodFurniture, furn);
-            Prop("KitchenTrash", new Vector3(5.65f, 0f, 8.4f), new Vector3(0.4f, 0.7f, 0.4f), -90f, metal, furn);
+            // ---- Mutfak: koyu kahve dolaplar, siyah tezgâh; lavabo bahçeye bakan pencerenin altında; sağda büyük buzdolabı; ortada ada.
+            const float cz = D - 0.4f;   // arka tezgâhın ortası (derinlik 0.6)
+            Block("Counter_Base_A", new Vector3(2.1f, 0.45f, cz), new Vector3(1.2f, 0.9f, 0.58f), cabinetDark, furn);
+            Prop("Dishwasher", new Vector3(3.0f, 0f, cz), new Vector3(0.6f, 0.86f, 0.6f), 180f, metal, furn);
+            Block("Counter_Base_Sink", new Vector3(3.9f, 0.45f, cz), new Vector3(1.2f, 0.9f, 0.58f), cabinetDark, furn);
+            Prop("Oven", new Vector3(4.88f, 0f, cz), new Vector3(0.76f, 0.95f, 0.64f), 180f, metal, furn);
+            Block("Counter_Base_B", new Vector3(5.58f, 0.45f, cz), new Vector3(0.64f, 0.9f, 0.58f), cabinetDark, furn);
+            Block("Counter_Top_A", new Vector3(3.0f, 0.92f, cz), new Vector3(3.0f, 0.04f, 0.62f), counterBlack, furn);
+            Block("Counter_Top_B", new Vector3(5.58f, 0.92f, cz), new Vector3(0.64f, 0.04f, 0.62f), counterBlack, furn);
+            Block("Sink_Basin", new Vector3(3.9f, 0.942f, cz), new Vector3(0.6f, 0.005f, 0.4f), metal, furn, collider: false);
+            Block("Sink_Faucet", new Vector3(3.9f, 1.07f, cz + 0.2f), new Vector3(0.03f, 0.26f, 0.03f), metal, furn, collider: false);
+            for (int i = 0; i < 3; i++)
+                Block("Sill_Plant", new Vector3(3.2f + i * 0.6f, 1.12f, D - 0.13f), new Vector3(0.1f, 0.14f, 0.1f), leaves, furn, collider: false);
+            Prop("Microwave", new Vector3(5.58f, 0.94f, cz + 0.05f), new Vector3(0.5f, 0.3f, 0.38f), 180f, metal, furn, collider: false);
+            // Üst dolaplar pencerenin iki yanında; sol dolabın altında tek güçlü ışık: küçük sarı lamba.
+            Block("UpperCabinet_L", new Vector3(1.95f, 1.85f, D - 0.28f), new Vector3(0.9f, 0.7f, 0.35f), cabinetDark, furn);
+            Block("UpperCabinet_R", new Vector3(5.45f, 1.85f, D - 0.28f), new Vector3(0.9f, 0.7f, 0.35f), cabinetDark, furn);
+            Block("UnderCabinet_Lamp", new Vector3(1.95f, 1.49f, D - 0.3f), new Vector3(0.6f, 0.02f, 0.05f), windowLit, furn, collider: false);
+            // Tezgâhta yarım kalmış işler: kupa, kesme tahtası.
+            Prop("Mug", new Vector3(2.4f, 0.94f, cz + 0.05f), new Vector3(0.1f, 0.1f, 0.1f), 60f, white, furn, collider: false);
+            Block("CuttingBoard", new Vector3(1.85f, 0.95f, cz), new Vector3(0.4f, 0.02f, 0.28f), woodFurniture, furn, collider: false);
+            Block("Prep_Onion", new Vector3(1.75f, 0.99f, cz - 0.03f), new Vector3(0.07f, 0.06f, 0.07f), paperBag, furn, collider: false);
 
-            // Çamaşır odası: dar, tek tavan ışığı.
-            Prop("Washer", new Vector3(-5.5f, 0f, 9.55f), new Vector3(0.7f, 0.9f, 0.7f), 180f, white, furn);
-            Prop("Dryer", new Vector3(-4.7f, 0f, 9.55f), new Vector3(0.7f, 0.9f, 0.7f), 180f, white, furn);
-            Prop("LaundryShelf", new Vector3(-3.3f, 0f, 8.6f), new Vector3(1f, 1.8f, 0.4f), -90f, metal, furn);
+            Prop("Fridge", new Vector3(5.5f, 0f, 7f), new Vector3(0.8f, 1.9f, 0.71f), -90f, metal, furn);
+            if (HasProp("Calendar")) Prop("Calendar", new Vector3(5.88f, 1.2f, 9.8f), new Vector3(0.3f, 0.45f, 0.02f), -90f, white, furn, collider: false);
+            Prop("KitchenTrash", new Vector3(5.65f, 0f, 7.95f), new Vector3(0.4f, 0.72f, 0.4f), -90f, metal, furn);
+            Prop("KitchenIsland", new Vector3(3.7f, 0f, 8.2f), new Vector3(1.62f, 0.94f, 0.85f), 0f, cabinetDark, furn);
+            Prop("FruitBowl", new Vector3(3.25f, 0.94f, 8.15f), new Vector3(0.34f, 0.15f, 0.34f), 0f, white, furn, collider: false);
+            Prop("BreadBasket", new Vector3(4.0f, 0.94f, 8.35f), new Vector3(0.32f, 0.16f, 0.22f), 10f, woodFurniture, furn, collider: false);
+            Prop("KnifeBlock", new Vector3(4.35f, 0.94f, 8.0f), new Vector3(0.12f, 0.25f, 0.2f), 180f, woodStairs, furn, collider: false);
+            Prop("WallClock", new Vector3(1.53f, 1.9f, 9.6f), new Vector3(0.34f, 0.34f, 0.05f), 90f, white, furn, collider: false);
 
-            // Işıklar: sıcak renkli.
-            MakePointLight("Light_Living", new Vector3(-3.5f, 2.6f, 3f), new Color(1f, 0.8f, 0.58f), 1.3f, 7f, lights, true);
-            MakePointLight("Light_FloorLamp", new Vector3(-5.6f, 1.5f, 0.6f), new Color(1f, 0.75f, 0.5f), 0.6f, 3.5f, lights, true);
-            MakePointLight("Light_Dining", new Vector3(3.6f, 2.4f, 2.5f), new Color(1f, 0.82f, 0.6f), 1.1f, 6f, lights, false);
-            MakePointLight("Light_Kitchen", new Vector3(3.5f, 2.6f, 7.5f), new Color(1f, 0.95f, 0.85f), 1.2f, 7f, lights, true);
-            MakePointLight("Light_BackHall", new Vector3(0f, 2.6f, 8.5f), new Color(1f, 0.85f, 0.65f), 0.6f, 4f, lights, false);
-            MakePointLight("Light_Utility", new Vector3(-4.5f, 2.6f, 8.5f), new Color(0.9f, 0.95f, 1f), 0.8f, 4f, lights, false);
-            tvLight = MakePointLight("Light_TV", new Vector3(-5.1f, 1.0f, 3.5f), new Color(0.45f, 0.6f, 1f), 0.9f, 4.5f, lights, false);
+            // ---- Çamaşır odası: koyu gri duvarlar, eski gri fayans, beyaz makineler, ahşap raf, kova; tek kapı.
+            Prop("Washer", new Vector3(-5.5f, 0f, 9.35f), new Vector3(0.7f, 0.9f, 0.7f), 180f, white, furn);
+            Prop("Dryer", new Vector3(-4.7f, 0f, 9.35f), new Vector3(0.7f, 0.9f, 0.7f), 180f, white, furn);
+            Prop("WoodShelf", new Vector3(-5.7f, 0f, 7.2f), new Vector3(1.0f, 1.8f, 0.38f), 90f, woodFurniture, furn);
+            Prop("Bucket", new Vector3(-2.75f, 0f, 9.45f), new Vector3(0.3f, 1.2f, 0.3f), 0f, metal, furn);
+            Block("Laundry_FoldedBasket", new Vector3(-3.5f, 0.16f, 9.45f), new Vector3(0.5f, 0.32f, 0.36f), white, furn);
+            Block("Laundry_FoldedClothes", new Vector3(-3.5f, 0.35f, 9.45f), new Vector3(0.42f, 0.08f, 0.3f), fabricGray, furn, collider: false);
+            if (HasProp("FluorescentLight")) Prop("FluorescentLight", new Vector3(-4.1f, H - 0.08f, 7.9f), new Vector3(1.2f, 0.08f, 0.3f), 0f, windowLit, furn, collider: false);
+
+            // ---- Işıklar: loş. Salonda sadece lambader, holde zayıf eski avize, mutfakta dolap altı sarı lamba.
+            MakePointLight("Light_Living", new Vector3(-3.5f, H - 0.35f, 3f), new Color(1f, 0.8f, 0.58f), 0.9f, 7f, lights, false);
+            MakePointLight("Light_FloorLamp", new Vector3(-2.9f, 1.45f, 5.5f), new Color(1f, 0.74f, 0.48f), 0.75f, 4.5f, lights, true);
+            MakePointLight("Light_Hall", new Vector3(0.2f, 2.15f, 0.85f), new Color(1f, 0.78f, 0.5f), 0.45f, 4.5f, lights, true);
+            MakePointLight("Light_BackHall", new Vector3(0.2f, 2.6f, 8.6f), new Color(1f, 0.8f, 0.6f), 0.3f, 4f, lights, true);
+            MakePointLight("Light_Dining", new Vector3(3.7f, 2.0f, 2.4f), new Color(1f, 0.78f, 0.55f), 0.9f, 2.6f, lights, true);
+            MakePointLight("Light_Kitchen", new Vector3(3.7f, 2.6f, 8f), new Color(1f, 0.95f, 0.85f), 1.0f, 7f, lights, false);
+            MakePointLight("Light_UnderCabinet", new Vector3(1.95f, 1.42f, D - 0.45f), new Color(1f, 0.8f, 0.4f), 0.8f, 2.8f, lights, true);
+            MakePointLight("Light_Laundry", new Vector3(-4.1f, 2.6f, 7.9f), new Color(0.82f, 0.92f, 1f), 0.45f, 4.5f, lights, true);
+            tvLight = MakePointLight("Light_TV", new Vector3(-5.2f, 1.0f, 3.0f), new Color(0.45f, 0.6f, 1f), 0.9f, 4.5f, lights, false);
         }
 
-        /// <summary>Pencerenin iki yanında açık renk perdeler.</summary>
-        static void Curtains(Transform parent, bool alongX, float inset, float from, float to, float baseY)
+        // ---------------------------------------------------------------- Bodrum
+
+        static void BuildBasement(Transform b, Transform lights)
         {
-            foreach (float a in new[] { from - 0.05f, to + 0.05f })
+            // Mutfak koridorundaki kapıdan dar, dik ahşap merdivenle inilir. Ham beton, açıkta borular, şofben, sigorta kutusu.
+            Floor("Basement_Floor", -6f, -1f, 2f, D, BF, concreteRaw, b);
+            float h = -0.15f - BF;
+            Wall("Basement_W", b, false, -6f, 2f, D, BF, h, T, concreteRaw);
+            Wall("Basement_E", b, false, -1f, 2.1f, D - 0.1f, BF, h, T, concreteRaw);
+            Wall("Basement_S", b, true, 2f, -6f, -1f, BF, h, T, concreteRaw);
+            Wall("Basement_N", b, true, D, -6f, -1f, BF, h, T, concreteRaw);
+            // Tavan: üst katın döşemesinin altı (merdiven boşluğu hariç).
+            Block("Basement_Ceiling", new Vector3(-3.5f, -0.18f, 5.9f), new Vector3(5f, 0.05f, 7.8f), concreteRaw, b, collider: false);
+
+            // Merdiven: 10 basamak, 0.25 m yüksek, 0.25 m derin, batıya doğru iner.
+            for (int i = 0; i < 10; i++)
             {
-                Vector3 pos = alongX ? new Vector3(a, baseY + 1.35f, inset) : new Vector3(inset, baseY + 1.35f, a);
-                Vector3 size = alongX ? new Vector3(0.45f, 2.3f, 0.04f) : new Vector3(0.04f, 2.3f, 0.45f);
-                Block("Curtain", pos, size, curtain, parent, collider: false);
+                float top = -0.25f * (i + 1), x = -1.9f - 0.25f * i - 0.125f;
+                Block("BasementStep_" + i, new Vector3(x, (top + BF) * 0.5f, 10.4f), new Vector3(0.25f, top - BF, 1.0f), woodStairs, b);
             }
+            Block("BasementStair_Rail", new Vector3(-3.15f, -0.35f, 9.92f), new Vector3(3.5f, 0.05f, 0.05f), woodFurniture, b, collider: false)
+                .transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+
+            var furn = Group("Furniture", b);
+            Prop("WaterHeater", new Vector3(-5.5f, BF, 2.7f), new Vector3(0.56f, 1.6f, 0.56f), 0f, white, furn);
+            // Sigorta kutusu (3. gece: elektrikler kesilince buraya inilir). Kapağın menteşesi sol kenarında.
+            var fuse = Prop("ElectricalPanel", new Vector3(-1.15f, BF + 1.25f, 5.0f), new Vector3(0.42f, 0.62f, 0.1f), -90f, metal, furn, collider: false);
+            fuse.name = "FuseBox";
+            if (HasProp("ElectricalPanel_Door"))
+            {
+                var door = Prop("ElectricalPanel_Door", new Vector3(-1.15f - 0.058f, BF + 1.25f, 5.0f + 0.21f), new Vector3(0.42f, 0.62f, 0.015f), -90f, metal, furn, collider: false);
+                door.name = "FuseBox_Door";
+                foreach (var t in door.GetComponentsInChildren<Transform>(true)) t.gameObject.isStatic = false;
+            }
+            Prop("MetalShelf", new Vector3(-5.67f, BF, 6.5f), new Vector3(1.2f, 1.9f, 0.48f), 90f, metal, furn);
+            Prop("PlasticBin", new Vector3(-1.6f, BF, 9.3f), new Vector3(0.64f, 0.34f, 0.44f), 0f, white, furn);
+            Prop("PlasticBin", new Vector3(-1.6f, BF + 0.34f, 9.3f), new Vector3(0.64f, 0.34f, 0.44f), 8f, white, furn);
+            Prop("OldChair", new Vector3(-3.6f, BF, 3.4f), new Vector3(0.44f, 0.9f, 0.42f), 30f, woodFurniture, furn);
+            Prop("Boxes", new Vector3(-4.4f, BF, 2.55f), new Vector3(0.9f, 0.6f, 0.7f), 0f, concrete, furn);
+            Prop("Boxes", new Vector3(-2.0f, BF, 2.55f), new Vector3(0.9f, 0.6f, 0.7f), 0f, concrete, furn);
+            // Üzeri örtülü eski kanepe.
+            Block("OldSofa_Covered", new Vector3(-3.2f, BF + 0.4f, 7.8f), new Vector3(1.9f, 0.8f, 0.85f), fabricGray, furn);
+
+            // Borular, kablolar, havalandırma kanalı.
+            Block("Pipe_A", new Vector3(-3.5f, -0.4f, 4.0f), new Vector3(5f, 0.08f, 0.08f), metal, furn, collider: false);
+            Block("Pipe_B", new Vector3(-3.5f, -0.5f, 4.25f), new Vector3(5f, 0.06f, 0.06f), metal, furn, collider: false);
+            Block("Pipe_Down", new Vector3(-5.5f, -0.95f, 2.75f), new Vector3(0.06f, 1.0f, 0.06f), metal, furn, collider: false);
+            Block("Duct", new Vector3(-2.3f, -0.4f, 5.9f), new Vector3(0.45f, 0.3f, 7.6f), metal, furn, collider: false);
+            Block("Cables", new Vector3(-1.2f, -0.3f, 6.5f), new Vector3(0.03f, 0.03f, 8f), keyholeBlack, furn, collider: false);
+            Block("Cable_ToPanel", new Vector3(-1.17f, -0.65f, 5.0f), new Vector3(0.03f, 0.7f, 0.03f), keyholeBlack, furn, collider: false);
+
+            // Zemin seviyesinin hemen altında minicik pencere: dışarıdan çok az ay ışığı.
+            Block("Basement_Window", new Vector3(-5.89f, -0.5f, 5.0f), new Vector3(0.03f, 0.28f, 0.7f), glass, furn, collider: false);
+            MakePointLight("Light_BasementWindow", new Vector3(-5.6f, -0.6f, 5.0f), new Color(0.5f, 0.6f, 0.85f), 0.25f, 2.5f, lights, true);
+
+            // Tek zayıf ampul.
+            if (HasProp("CeilingBulb")) Prop("CeilingBulb", new Vector3(-3.5f, -0.5f, 6.0f), new Vector3(0.1f, 0.3f, 0.1f), 0f, windowLit, furn, collider: false);
+            else Block("Bulb", new Vector3(-3.5f, -0.3f, 6.0f), new Vector3(0.08f, 0.12f, 0.08f), windowLit, furn, collider: false);
+            MakePointLight("Light_Basement", new Vector3(-3.5f, -0.6f, 6.0f), new Color(1f, 0.78f, 0.5f), 0.55f, 6.5f, lights, true);
         }
 
         // ---------------------------------------------------------------- Üst kat
 
         static void BuildUpperFloor(Transform f, Transform lights)
         {
-            // Plan: koridorun solunda ebeveyn odası (ön) ve misafir odası (arka, merdivenin karşısında);
-            // sağında Ethan'ın odası (ön cephe), aradaki ortak banyo (garaj çatısına açılan pencere) ve depo.
-            Floor("Floor_Master", -6f, -1f, 0f, 5.6f, F1, carpet, f);
-            Floor("Floor_Guest", -6f, -1f, 5.6f, 10f, F1, woodFloor, f);
-            Floor("Floor_Hall_A", -1f, 0f, 0f, 10f, F1, woodFloor, f);
-            Floor("Floor_Hall_B", 0f, 1f, 0f, 3f, F1, woodFloor, f);
-            Floor("Floor_Hall_C", 0f, 1f, 7.2f, 10f, F1, woodFloor, f);
-            Floor("Floor_Ethan", 1f, 6f, 0f, 4.6f, F1, carpet, f);
-            Floor("Floor_Bath", 1f, 6f, 4.6f, 8.2f, F1, tileBath, f);
-            Floor("Floor_Storage", 1f, 6f, 8.2f, 10f, F1, woodFloor, f);
+            // ---- Zeminler (salonun üstü boş: iki kat yüksekliğinde).
+            Floor("Floor_Hall_Front", -1f, 1.4f, 0f, 1.6f, F1, woodDark, f);
+            Floor("Floor_Hall_Side", 0f, 1.4f, 1.6f, 5.8f, F1, woodDark, f);
+            Floor("Floor_Hall_Back", -1f, 1.4f, 5.8f, D, F1, woodDark, f);
+            Floor("Floor_Ethan", 1.4f, 6f, 0f, 4.6f, F1, woodDark, f);
+            Floor("Floor_Bath", 1.4f, 6f, 4.6f, 7.4f, F1, floorBlack, f);
+            Floor("Floor_Guest", 1.4f, 6f, 7.4f, D, F1, woodDark, f);
+            Floor("Floor_Master", -6f, -1f, 6f, D, F1, woodDark, f);
 
-            // İç duvarlar.
-            Wall("Hall_Left_F1", f, false, -1f, 0.1f, 9.9f, F1, H, T, paint, DoorOp(1.2f), DoorOp(8.2f));
-            Wall("Hall_Right_F1", f, false, 1f, 0.1f, 9.9f, F1, H, T, paint, DoorOp(1f), DoorOp(7.3f), DoorOp(8.95f));
-            Wall("Master_Guest", f, true, 5.6f, -5.9f, -1.1f, F1, H, T, paint);
-            Wall("Ethan_Bath", f, true, 4.6f, 1.1f, 5.9f, F1, H, T, paintBlue);
-            Wall("Bath_Storage", f, true, 8.2f, 1.1f, 5.9f, F1, H, T, tileBath);
+            // ---- İç duvarlar
+            Wall("Hall_Left_F1", f, false, -1f, 6.1f, D - 0.1f, F1, H, T, wallSmoke, DoorOp(6.5f));
+            Wall("Hall_Right_F1", f, false, 1.4f, 0.1f, D - 0.1f, F1, H, T, wallSmoke, DoorOp(3.0f), DoorOp(5.9f), DoorOp(8.2f));
+            Wall("Ethan_Bath", f, true, 4.6f, 1.5f, 5.9f, F1, H, T, wallDark);
+            Wall("Bath_Guest", f, true, 7.4f, 1.5f, 5.9f, F1, H, T, wallSmoke);
+            // Banyonun alt yarısı koyu gri fayans.
+            Block("Bath_Wainscot_N", new Vector3(3.7f, F1 + 0.6f, 4.72f), new Vector3(4.4f, 1.2f, 0.02f), tileBathDark, f, collider: false);
+            Block("Bath_Wainscot_S", new Vector3(3.7f, F1 + 0.6f, 7.28f), new Vector3(4.4f, 1.2f, 0.02f), tileBathDark, f, collider: false);
+            Block("Bath_Wainscot_E", new Vector3(5.88f, F1 + 0.6f, 6.0f), new Vector3(0.02f, 1.2f, 2.6f), tileBathDark, f, collider: false);
 
-            // Ethan'ın gardırop dolabı (saklanma yeri), odanın arka sağ köşesi. İç ölçü yaklaşık 1.0 x 1.1 m.
-            Wall("Closet_Front", f, true, 3.4f, 4.9f, 5.9f, F1, H, 0.1f, paintBlue, DoorOp(5f, 0.8f));
-            Wall("Closet_Side", f, false, 4.9f, 3.45f, 4.5f, F1, H, 0.1f, paintBlue);
 
-            // Merdiven korkuluğu.
-            Block("Railing_Side", new Vector3(-0.03f, F1 + 0.45f, 5.1f), new Vector3(0.06f, 0.9f, 4.2f), woodFurniture, f);
-            Block("Railing_Front", new Vector3(0.5f, F1 + 0.45f, 3.03f), new Vector3(1f, 0.9f, 0.06f), woodFurniture, f);
+            // Merdiven boşluğunun korkuluğu.
+            Block("Railing_Side", new Vector3(0.03f, F1 + 0.45f, 3.7f), new Vector3(0.06f, 0.9f, 4.2f), woodStairs, f);
+            Block("Railing_Front", new Vector3(-0.5f, F1 + 0.45f, 1.63f), new Vector3(1f, 0.9f, 0.06f), woodStairs, f);
 
-            // Kapılar.
-            MakeDoor("MasterDoor", f, new Vector3(-1f, F1, 1.2f), false, -95f, doorWhite);
-            MakeDoor("GuestDoor", f, new Vector3(-1f, F1, 8.2f), false, -95f, doorWhite);
-            MakeDoor("EthanDoor", f, new Vector3(1f, F1, 1f), false, 95f, doorWhite);
-            MakeDoor("BathroomDoor", f, new Vector3(1f, F1, 7.3f), false, 95f, doorWhite);
-            MakeDoor("StorageDoor", f, new Vector3(1f, F1, 8.95f), false, 95f, doorWhite);
-            MakeDoor("ClosetDoor", f, new Vector3(5f, F1, 3.4f), true, 95f, doorWhite, width: 0.8f);
+            // ---- Kapılar (oda kapıları içeriden kilitlenir).
+            Lockable(MakeDoor("MasterDoor", f, new Vector3(-1f, F1, 6.5f), false, -95f, doorDark), Vector3.left);
+            Lockable(MakeDoor("EthanDoor", f, new Vector3(1.4f, F1, 3.0f), false, 95f, doorDark), Vector3.right);
+            Lockable(MakeDoor("BathroomDoor", f, new Vector3(1.4f, F1, 5.9f), false, 95f, doorDark), Vector3.right);
+            Lockable(MakeDoor("GuestDoor", f, new Vector3(1.4f, F1, 8.2f), false, 95f, doorDark), Vector3.right);
 
             // Banyo penceresinden garaj çatısına geçiş.
             var climb = new GameObject("BathroomWindow_Climb");
             climb.transform.SetParent(f, false);
-            climb.transform.localPosition = new Vector3(6f, F1 + 1.35f, 5.7f);
+            climb.transform.localPosition = new Vector3(6f, F1 + 1.35f, 6.0f);
             var trigger = climb.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
-            trigger.size = new Vector3(0.4f, 0.9f, 1f);
+            trigger.size = new Vector3(0.4f, 0.9f, 0.8f);
             var climbThrough = climb.AddComponent<ClimbThrough>();
-            climbThrough.sideA = Marker("Climb_Inside", f, new Vector3(5.3f, F1, 5.7f), -90f);
-            climbThrough.sideB = Marker("Climb_Roof", f, new Vector3(6.8f, 3.15f, 5.7f), 90f);
+            climbThrough.sideA = Marker("Climb_Inside", f, new Vector3(5.3f, F1, 6.0f), -90f);
+            climbThrough.sideB = Marker("Climb_Roof", f, new Vector3(6.8f, 3.15f, 6.0f), 90f);
 
             var furn = Group("Furniture", f);
 
-            // Ethan'ın odası: tipik 15 yaşında bir gencin odası.
+            // ---- Koridor: fotoğraflar ve tablolar; iki lamba, biri titriyor.
+            for (int i = 0; i < 3; i++)
+                Block("Hall_Frame_" + i, new Vector3(1.28f, F1 + 1.45f + (i % 2) * 0.12f, 4.3f + i * 0.5f), new Vector3(0.03f, 0.38f, 0.3f), woodStairs, furn, collider: false);
+            Block("Hall_Painting", new Vector3(-0.88f, F1 + 1.5f, 9.0f), new Vector3(0.03f, 0.6f, 0.8f), woodFurniture, furn, collider: false);
+            Block("Hall_Lamp_A", new Vector3(0.7f, F1 + 2.76f, 3.2f), new Vector3(0.22f, 0.06f, 0.22f), windowLit, furn, collider: false);
+            Block("Hall_Lamp_B", new Vector3(0.2f, F1 + 2.76f, 8.8f), new Vector3(0.22f, 0.06f, 0.22f), windowLit, furn, collider: false);
+
+            // ---- Ethan'ın odası (önde, sokağa bakar): koyu gri duvarlar, dağınık tek kişilik yatak, iki monitörlü masa.
             Prop("EthanBed", new Vector3(5.3f, F1, 1.4f), new Vector3(1.1f, 0.6f, 2.1f), 180f, fabricBlue, furn);
-            Prop("Nightstand", new Vector3(5.65f, F1, 2.85f), new Vector3(0.45f, 0.6f, 0.45f), -90f, woodFurniture, furn);
-            Prop("ComputerDesk", new Vector3(2.9f, F1, 4.18f), new Vector3(1.8f, 0.76f, 0.6f), 180f, woodFurniture, furn);
-            if (!HasProp("ComputerDesk"))
+            Prop("Nightstand", new Vector3(5.65f, F1, 2.85f), new Vector3(0.45f, 0.6f, 0.45f), -90f, woodStairs, furn);
+            Block("DigitalClock", new Vector3(5.62f, F1 + 0.6f, 2.85f), new Vector3(0.12f, 0.06f, 0.05f), keyholeBlack, furn, collider: false);
+            Block("DigitalClock_Digits", new Vector3(5.585f, F1 + 0.61f, 2.85f), new Vector3(0.005f, 0.03f, 0.09f), tailLight, furn, collider: false);
+            // Büyük koyu gardırop (saklanma yeri, Mert'in seçimi): sağ duvarda yatağın yanında; kapak aralığından oda kapısı karşıdan görünür.
+            ethanWardrobe = Prop("Wardrobe", new Vector3(5.6f, F1, 3.85f), new Vector3(1.2f, 2f, 0.6f), -90f, woodStairs, furn);
+            if (HasProp("DeskDualMonitor"))
+                Prop("DeskDualMonitor", new Vector3(3.6f, F1, 4.14f), new Vector3(1.6f, 0.76f, 0.7f), 180f, woodStairs, furn);
+            else
             {
-                Block("Ethan_Monitor", new Vector3(2.9f, F1 + 1.0f, 4.33f), new Vector3(0.6f, 0.4f, 0.05f), screenGlow, furn, collider: false);
-                Block("Ethan_PC", new Vector3(3.6f, F1 + 0.98f, 4.22f), new Vector3(0.22f, 0.45f, 0.45f), metal, furn, collider: false);
-                Block("Ethan_Headphones", new Vector3(2.2f, F1 + 0.8f, 4.2f), new Vector3(0.18f, 0.06f, 0.16f), metal, furn, collider: false);
-                Block("Ethan_Cans", new Vector3(2.45f, F1 + 0.83f, 4.05f), new Vector3(0.07f, 0.13f, 0.07f), tailLight, furn, collider: false);
-                Block("Ethan_Books", new Vector3(3.3f, F1 + 0.8f, 4.0f), new Vector3(0.3f, 0.08f, 0.22f), paintBlue, furn, collider: false);
+                Prop("ComputerDesk", new Vector3(3.6f, F1, 4.18f), new Vector3(1.8f, 0.76f, 0.6f), 180f, woodFurniture, furn);
+                Block("Ethan_Monitor2", new Vector3(3.0f, F1 + 1.0f, 4.3f), new Vector3(0.5f, 0.32f, 0.04f), screenGlow, furn, collider: false);
             }
-            Prop("GamingChair", new Vector3(2.9f, F1, 3.5f), new Vector3(0.6f, 1.2f, 0.6f), 0f, fabric, furn);
+            Block("Ethan_Cans", new Vector3(4.32f, F1 + 0.825f, 4.3f), new Vector3(0.07f, 0.13f, 0.07f), tailLight, furn, collider: false);
+            Block("Ethan_Cans2", new Vector3(4.25f, F1 + 0.825f, 3.88f), new Vector3(0.07f, 0.13f, 0.07f), paintBlue, furn, collider: false);
+            Block("Ethan_Snacks", new Vector3(2.95f, F1 + 0.79f, 4.32f), new Vector3(0.18f, 0.06f, 0.12f), sidingYellow, furn, collider: false);
+            Prop("GamingChair", new Vector3(3.6f, F1, 3.4f), new Vector3(0.6f, 1.2f, 0.6f), 0f, fabric, furn);
             Prop("Poster", new Vector3(1.8f, F1 + 1.4f, 4.48f), new Vector3(0.6f, 0.85f, 0.02f), 180f, paintBlue, furn, collider: false);
-            Prop(HasProp("Poster2") ? "Poster2" : "Poster", new Vector3(1.12f, F1 + 1.3f, 3.0f), new Vector3(0.6f, 0.85f, 0.02f), 90f, sidingYellow, furn, collider: false);
+            Prop(HasProp("Poster2") ? "Poster2" : "Poster", new Vector3(1.52f, F1 + 1.3f, 1.9f), new Vector3(0.6f, 0.85f, 0.02f), 90f, sidingYellow, furn, collider: false);
             if (HasProp("Poster3")) Prop("Poster3", new Vector3(4.2f, F1 + 1.4f, 4.48f), new Vector3(0.6f, 0.85f, 0.02f), 180f, paintBlue, furn, collider: false);
-            Curtains(furn, true, 0.12f, 2.2f, 4.8f, F1);
+            Block("Ethan_Books", new Vector3(5.1f, F1 + 0.04f, 2.9f), new Vector3(0.3f, 0.08f, 0.22f), paintBlue, furn, collider: false);
 
-            // Ebeveyn yatak odası: düzenli ve temiz.
-            Prop("DoubleBed", new Vector3(-4.85f, F1, 2.8f), new Vector3(1.9f, 1.1f, 2.1f), 90f, fabric, furn);
-            Prop("Nightstand", new Vector3(-5.7f, F1, 1.45f), new Vector3(0.45f, 0.6f, 0.45f), 90f, woodFurniture, furn);
-            Prop("Nightstand", new Vector3(-5.7f, F1, 4.15f), new Vector3(0.45f, 0.6f, 0.45f), 90f, woodFurniture, furn);
-            Prop("Wardrobe", new Vector3(-3.1f, F1, 5.2f), new Vector3(1.4f, 2f, 0.55f), 180f, woodFurniture, furn);
-            Prop("Dresser", new Vector3(-1.35f, F1, 3.6f), new Vector3(1.2f, 0.9f, 0.5f), -90f, woodFurniture, furn);
-            Prop("SmallTV", new Vector3(-1.4f, F1 + 0.9f, 3.6f), new Vector3(0.8f, 0.5f, 0.08f), -90f, metal, furn, collider: false);
-            Curtains(furn, true, 0.12f, -4.5f, -2.8f, F1);
+            // ---- Ebeveyn yatak odası (arkada, daha büyük ve sade).
+            Prop("DoubleBed", new Vector3(-4.85f, F1, 8.5f), new Vector3(1.9f, 1.1f, 2.1f), 90f, fabricGray, furn);
+            Prop("Nightstand", new Vector3(-5.7f, F1, 7.15f), new Vector3(0.45f, 0.6f, 0.45f), 90f, woodStairs, furn);
+            Prop("Nightstand", new Vector3(-5.7f, F1, 9.85f), new Vector3(0.45f, 0.6f, 0.45f), 90f, woodStairs, furn);
+            Block("Master_Lamp_A", new Vector3(-5.7f, F1 + 0.72f, 7.15f), new Vector3(0.2f, 0.25f, 0.2f), fabric, furn, collider: false);
+            Block("Master_Lamp_B", new Vector3(-5.7f, F1 + 0.72f, 9.85f), new Vector3(0.2f, 0.25f, 0.2f), fabric, furn, collider: false);
+            masterWardrobe = Prop("Wardrobe", new Vector3(-3.0f, F1, 6.42f), new Vector3(1.2f, 2f, 0.6f), 0f, woodStairs, furn);
+            Prop("Dresser", new Vector3(-1.37f, F1, 9.2f), new Vector3(1.2f, 0.9f, 0.5f), -90f, woodStairs, furn);
+            Prop("SmallTV", new Vector3(-1.42f, F1 + 0.9f, 9.2f), new Vector3(0.8f, 0.5f, 0.16f), -90f, metal, furn, collider: false);
+            Prop("MakeupTable", new Vector3(-2.0f, F1, D - 0.33f), new Vector3(1.0f, 1.5f, 0.45f), 180f, white, furn);
+            for (int i = 0; i < 3; i++)   // bebek Ethan dahil aile fotoğrafları
+                Block("Master_Photo_" + i, new Vector3(-5.88f, F1 + 1.55f + (i % 2) * 0.12f, 8.0f + i * 0.45f), new Vector3(0.03f, 0.3f, 0.24f), woodFurniture, furn, collider: false);
 
-            // Banyo: lavabo, klozet, duşakabin, aynalı dolap. Floresan ışık (titreme ileride).
-            Prop("ShowerCabin", new Vector3(1.7f, F1, 5.3f), new Vector3(1.2f, 2f, 1.2f), 0f, glass, furn);
-            Prop("BathVanity", new Vector3(3.6f, F1, 7.85f), new Vector3(1f, 0.9f, 0.45f), 180f, counter, furn);
-            Prop("MirrorCabinet", new Vector3(3.6f, F1 + 1.3f, 8.03f), new Vector3(0.7f, 0.6f, 0.15f), 180f, glass, furn, collider: false);
-            if (HasProp("FluorescentLight")) Prop("FluorescentLight", new Vector3(3.5f, F1 + 2.72f, 6.4f), new Vector3(1.2f, 0.08f, 0.3f), 0f, windowLit, furn, collider: false);
-            Prop("Toilet", new Vector3(5.55f, F1, 7.5f), new Vector3(0.4f, 0.8f, 0.65f), -90f, white, furn);
+            // ---- Banyo (garaj tarafında, dar): cam duşakabin, koyu dolaplı lavabo, aynalı dolap, klozet, havlu askısı, kirli sepeti.
+            Prop("ShowerCabin", new Vector3(2.0f, F1, 5.15f), new Vector3(0.9f, 2f, 0.9f), 0f, glass, furn);
+            Prop("BathVanity", new Vector3(3.7f, F1, 7.05f), new Vector3(0.75f, 0.86f, 0.48f), 180f, cabinetDark, furn);
+            Prop("MirrorCabinet", new Vector3(3.7f, F1 + 1.2f, 7.3f), new Vector3(0.62f, 0.72f, 0.13f), 180f, glass, furn, collider: false);
+            Block("Mirror_Light", new Vector3(3.7f, F1 + 2.0f, 7.25f), new Vector3(0.6f, 0.04f, 0.06f), windowLit, furn, collider: false);
+            Prop("Toilet", new Vector3(5.5f, F1, 5.0f), new Vector3(0.42f, 0.8f, 0.68f), -90f, white, furn);
+            Prop("TowelRail", new Vector3(3.3f, F1 + 1.0f, 4.7f), new Vector3(0.66f, 0.6f, 0.1f), 0f, metal, furn, collider: false);
+            Prop("Hamper", new Vector3(2.6f, F1, 7.05f), new Vector3(0.5f, 0.6f, 0.5f), 0f, woodFurniture, furn);
 
-            // Misafir odası: az kullanılan, dağınık.
-            Prop("OldBed", new Vector3(-5.4f, F1, 8.6f), new Vector3(1f, 0.6f, 2f), 0f, fabric, furn);
-            Prop("Nightstand", new Vector3(-5.6f, F1, 7.25f), new Vector3(0.45f, 0.6f, 0.45f), 90f, woodFurniture, furn);
-            Prop("Wardrobe", new Vector3(-3.2f, F1, 9.6f), new Vector3(1.4f, 2f, 0.55f), 180f, woodFurniture, furn);
-            Prop("Boxes", new Vector3(-2f, F1, 6.2f), new Vector3(0.8f, 0.6f, 0.6f), 0f, concrete, furn);
+            // ---- Misafir odası (katın sonunda, ebeveyn odasının karşısında): eski çift kişilik yatak, tozlu, kutular.
+            Prop("OldBed", new Vector3(5.35f, F1, 9.6f), new Vector3(1f, 0.6f, 2f), 0f, fabric, furn);
+            Prop("Nightstand", new Vector3(5.62f, F1, 8.25f), new Vector3(0.45f, 0.6f, 0.45f), -90f, woodFurniture, furn);
+            Block("Guest_OldLamp", new Vector3(5.62f, F1 + 0.72f, 8.25f), new Vector3(0.18f, 0.25f, 0.18f), paperBag, furn, collider: false);
+            guestWardrobe = Prop("Wardrobe", new Vector3(3.2f, F1, D - 0.4f), new Vector3(1.2f, 2f, 0.6f), 180f, woodFurniture, furn);
+            Prop("Boxes", new Vector3(4.0f, F1, 7.85f), new Vector3(0.9f, 0.6f, 0.7f), 0f, concrete, furn);
+            Prop("Boxes", new Vector3(2.0f, F1, D - 0.45f), new Vector3(0.9f, 0.6f, 0.7f), 90f, concrete, furn);
 
-            // Depo
-            Prop("Boxes", new Vector3(5.3f, F1, 9.4f), new Vector3(0.8f, 0.6f, 0.6f), 0f, concrete, furn);
-            Prop("Boxes", new Vector3(4.3f, F1, 9.5f), new Vector3(0.8f, 0.6f, 0.6f), 0f, concrete, furn);
-
-            // Işıklar.
-            MakePointLight("Light_Ethan", new Vector3(3.5f, F1 + 2.6f, 2.3f), new Color(1f, 0.85f, 0.65f), 1.2f, 6f, lights, true);
-            MakePointLight("Light_Ethan_Screen", new Vector3(2.9f, F1 + 1.1f, 4.0f), new Color(0.5f, 0.65f, 1f), 0.6f, 2.5f, lights, true);
-            MakePointLight("Light_Hall_F1", new Vector3(0f, F1 + 2.6f, 8.5f), new Color(1f, 0.85f, 0.65f), 0.7f, 5f, lights, false);
-            MakePointLight("Light_Master", new Vector3(-3.5f, F1 + 2.6f, 2.8f), new Color(1f, 0.85f, 0.65f), 1f, 6f, lights, false);
-            MakePointLight("Light_Bath", new Vector3(3.5f, F1 + 2.6f, 6.4f), new Color(0.92f, 0.97f, 1f), 1f, 5f, lights, false);
-            MakePointLight("Light_Guest", new Vector3(-3.5f, F1 + 2.6f, 7.8f), new Color(1f, 0.85f, 0.65f), 0.9f, 6f, lights, false);
+            // ---- Işıklar: Ethan'ın odasında monitörler ve masa lambası; koridorda iki lamba (biri titrer).
+            MakePointLight("Light_Ethan", new Vector3(3.5f, F1 + 2.6f, 2.3f), new Color(1f, 0.85f, 0.65f), 1.0f, 6f, lights, false);
+            MakePointLight("Light_Ethan_Screen", new Vector3(3.6f, F1 + 1.1f, 3.95f), new Color(0.5f, 0.65f, 1f), 0.8f, 3f, lights, true);
+            MakePointLight("Light_Ethan_DeskLamp", new Vector3(4.3f, F1 + 1.15f, 4.1f), new Color(1f, 0.8f, 0.55f), 0.55f, 3f, lights, true);
+            MakePointLight("Light_Hall_F1_A", new Vector3(0.7f, F1 + 2.6f, 3.2f), new Color(1f, 0.82f, 0.6f), 0.45f, 4.5f, lights, true);
+            var flicker = MakePointLight("Light_Hall_F1_B", new Vector3(0.2f, F1 + 2.6f, 8.8f), new Color(1f, 0.82f, 0.6f), 0.5f, 4.5f, lights, true);
+            flicker.gameObject.AddComponent<FlickerLight>();
+            MakePointLight("Light_Master", new Vector3(-3.5f, F1 + 2.6f, 8.5f), new Color(1f, 0.85f, 0.65f), 0.8f, 6f, lights, false);
+            MakePointLight("Light_Bath", new Vector3(3.7f, F1 + 2.4f, 6.4f), new Color(0.85f, 0.93f, 1f), 0.8f, 4.5f, lights, false);
+            MakePointLight("Light_Guest", new Vector3(3.7f, F1 + 2.6f, 9.2f), new Color(1f, 0.85f, 0.65f), 0.7f, 5f, lights, false);
         }
 
         // ---------------------------------------------------------------- Garaj
 
         static void BuildGarage(Transform g, Transform lights)
         {
-            Floor("Garage_Floor", 6.1f, 10f, 0f, 7f, 0f, concrete, g);
-            ExteriorWall("Garage_Front", g, true, 0f, 6.1f, 10.1f, 0f, F1, -1f, sidingGray, concrete,
+            // Tek araçlık garaj, evin sağında ve arkaya doğru (mutfağın yanında). Önünde uzun bir giriş yolu.
+            Floor("Garage_Floor", 6.1f, 10f, GZ, D, 0f, concrete, g);
+            ExteriorWall("Garage_Front", g, true, GZ, 6.1f, 10.1f, 0f, F1, -1f, sidingGray, concrete,
                 new Opening(6.6f, 9.6f, 0f, 2.4f, false));
-            ExteriorWall("Garage_Right", g, false, 10f, 0f, 7f, 0f, F1, 1f, sidingGray, concrete,
-                WindowOp(3f, 4.5f, 1.2f, 2.0f));
-            ExteriorWall("Garage_Back", g, true, 7f, 6.1f, 10.1f, 0f, F1, 1f, sidingGray, concrete,
+            ExteriorWall("Garage_Right", g, false, 10f, GZ, D, 0f, F1, 1f, sidingGray, concrete,
+                WindowOp(6.0f, 7.5f, 1.2f, 2.0f));
+            // Arka duvar: garaj kapısının yanında arka bahçeye açılan küçük kapı.
+            ExteriorWall("Garage_Back", g, true, D, 6.1f, 10.1f, 0f, F1, 1f, sidingGray, concrete,
                 DoorOp(8.5f));
 
-            // Kapalı garaj kapısı (ileride açılabilir yapılacak).
-            Block("GarageDoor_Panel", new Vector3(8.1f, 1.2f, -0.02f), new Vector3(3f, 2.4f, 0.06f), garageDoor, g);
-            MakeDoor("GarageSideDoor", g, new Vector3(8.5f, 0f, 7f), true, 95f, doorWhite);
+            // Kapalı garaj kapısı.
+            Block("GarageDoor_Panel", new Vector3(8.1f, 1.2f, GZ - 0.02f), new Vector3(3f, 2.4f, 0.06f), garageDoor, g);
+            MakeDoor("GarageSideDoor", g, new Vector3(8.5f, 0f, D), true, 95f, doorWhite);
 
             // Düz çatı: banyo penceresinden çıkılan yer. Üst yüzey y = 3.15.
-            Block("Garage_Roof", new Vector3(8.05f, 3.075f, 3.5f), new Vector3(4.3f, 0.15f, 7.3f), asphalt, g);
+            // Evin duvarının dış yüzünden (x = 6.1) başlar; içeri taşarsa banyo duvarının dibinde titreyen doku olur.
+            Block("Garage_Roof", new Vector3(8.15f, 3.075f, (GZ + D) * 0.5f), new Vector3(4.1f, 0.15f, D - GZ + 0.2f), asphalt, g);
 
-            // Aile arabası ve garaj eşyaları.
-            // Aile arabası, alet dolabı, bisikletler, karton kutular. Arka duvarda bahçeye açılan küçük kapı.
-            if (HasProp("FamilyCar")) Prop("FamilyCar", new Vector3(8.1f, 0f, 3.3f), new Vector3(1.8f, 1.5f, 4.4f), 0f, metal, g);
-            else BuildCar("FamilyCar", g, new Vector3(8.1f, 0f, 3.3f), 0f, new Color(0.35f, 0.38f, 0.42f));
-            Prop("Workbench", new Vector3(9.6f, 0f, 5.6f), new Vector3(2f, 0.9f, 0.6f), -90f, woodFurniture, g);
-            Prop("ToolCabinet", new Vector3(9.62f, 0f, 1.3f), new Vector3(1.6f, 2f, 0.5f), -90f, metal, g);
-            Prop("Bicycle", new Vector3(6.45f, 0f, 2.1f), new Vector3(0.4f, 1f, 1.7f), 0f, metal, g);
-            Prop("Bicycle", new Vector3(6.45f, 0f, 4.0f), new Vector3(0.4f, 1f, 1.7f), 0f, paintBlue, g);
-            Prop("Boxes", new Vector3(6.6f, 0f, 6.6f), new Vector3(0.8f, 0.6f, 0.6f), 0f, concrete, g);
-            Prop("Boxes", new Vector3(7.5f, 0f, 6.65f), new Vector3(0.8f, 0.6f, 0.6f), 0f, concrete, g);
+            // Ailenin koyu renk sedanı, bisiklet, kutular, metal raflar, babanın tezgâhı.
+            if (HasProp("Sedan")) Prop("Sedan", new Vector3(8.1f, 0f, 6.7f), new Vector3(1.8f, 1.5f, 4.78f), 0f, metal, g);
+            else if (HasProp("FamilyCar")) Prop("FamilyCar", new Vector3(8.1f, 0f, 6.7f), new Vector3(1.8f, 1.5f, 4.4f), 0f, metal, g);
+            else BuildCar("FamilyCar", g, new Vector3(8.1f, 0f, 6.7f), 0f, new Color(0.14f, 0.15f, 0.17f));
+            Prop("Workbench", new Vector3(7.3f, 0f, D - 0.4f), new Vector3(2f, 1.25f, 0.6f), 180f, woodFurniture, g);
+            Prop("MetalShelf", new Vector3(9.65f, 0f, 9.6f), new Vector3(1.2f, 1.9f, 0.48f), -90f, metal, g);
+            Prop("MetalShelf", new Vector3(9.65f, 0f, 5.0f), new Vector3(1.2f, 1.9f, 0.48f), -90f, metal, g);
+            Prop("Bicycle", new Vector3(6.45f, 0f, 5.6f), new Vector3(0.4f, 1f, 1.7f), 0f, metal, g);
+            Prop("Boxes", new Vector3(9.55f, 0f, 7.4f), new Vector3(0.9f, 0.6f, 0.7f), -90f, concrete, g);
+            // Mutfak kapısının yanında araba anahtarı askısı (senaryo: garaj sahnesi).
+            Block("CarKeys_Hook", new Vector3(6.12f, 1.5f, 9.65f), new Vector3(0.02f, 0.06f, 0.2f), woodFurniture, g, collider: false);
+            Block("CarKeys", new Vector3(6.14f, 1.44f, 9.6f), new Vector3(0.01f, 0.07f, 0.03f), keyBrass, g, collider: false);
             // Klima ünitesi: çatıdan arka bahçeye inerken basamak işi görür.
-            Block("AC_Unit", new Vector3(7f, 0.6f, 7.6f), new Vector3(1f, 1.2f, 0.8f), metal, g);
+            Block("AC_Unit", new Vector3(7f, 0.6f, D + 0.6f), new Vector3(1f, 1.2f, 0.8f), metal, g);
 
-            MakePointLight("Light_Garage", new Vector3(8f, 2.7f, 3.5f), new Color(0.9f, 0.95f, 1f), 0.8f, 6f, lights, false);
+            if (HasProp("CeilingBulb")) Prop("CeilingBulb", new Vector3(8.1f, 2.65f, 7.2f), new Vector3(0.1f, 0.3f, 0.1f), 0f, windowLit, g, collider: false);
+            MakePointLight("Light_Garage", new Vector3(8.1f, 2.6f, 7.2f), new Color(1f, 0.85f, 0.6f), 0.6f, 6f, lights, false);
         }
 
         // ---------------------------------------------------------------- Bahçe
@@ -627,8 +863,8 @@ namespace TheLastDelivery.EditorTools
         static void BuildYard(Transform y, Transform lights)
         {
             Block("FrontPath", new Vector3(0f, -0.11f, -3.85f), new Vector3(1.2f, 0.2f, 4.5f), concrete, y);
-            Block("Driveway", new Vector3(8.1f, -0.11f, -3f), new Vector3(4f, 0.2f, 6f), concrete, y);
-            Block("Patio", new Vector3(0f, -0.11f, 11.5f), new Vector3(4f, 0.2f, 3f), concrete, y);
+            Block("Driveway", new Vector3(8.1f, -0.11f, (GZ - 6f) * 0.5f), new Vector3(4f, 0.2f, GZ + 6f), concrete, y);
+            Block("Patio", new Vector3(0f, -0.11f, D + 1.5f), new Vector3(4f, 0.2f, 3f), concrete, y);
 
             // Arka bahçe çiti.
             Fence("Fence_Back", y, true, 20f, -10f, 14f);
@@ -648,9 +884,9 @@ namespace TheLastDelivery.EditorTools
             Prop("TrashCan", new Vector3(10.8f, 0f, 7.8f), new Vector3(0.6f, 1f, 0.6f), 0f, metal, y);
             Prop("TrashCan", new Vector3(11.5f, 0f, 7.8f), new Vector3(0.6f, 1f, 0.6f), 0f, metal, y);
             // Eski bahçe masası (verandanın arkasındaki taş zeminde).
-            Prop("GardenTable", new Vector3(1.3f, 0f, 12f), new Vector3(1.6f, 0.76f, 0.9f), 0f, woodFurniture, y);
-            Prop("GardenBench", new Vector3(1.3f, 0f, 11.3f), new Vector3(1.4f, 0.45f, 0.4f), 0f, woodFurniture, y);
-            Prop("GardenBench", new Vector3(1.3f, 0f, 12.7f), new Vector3(1.4f, 0.45f, 0.4f), 180f, woodFurniture, y);
+            Prop("GardenTable", new Vector3(1.3f, 0f, D + 2f), new Vector3(1.6f, 0.76f, 0.9f), 0f, woodFurniture, y);
+            Prop("GardenBench", new Vector3(1.3f, 0f, D + 1.3f), new Vector3(1.4f, 0.45f, 0.4f), 0f, woodFurniture, y);
+            Prop("GardenBench", new Vector3(1.3f, 0f, D + 2.7f), new Vector3(1.4f, 0.45f, 0.4f), 180f, woodFurniture, y);
             if (HasProp("Mailbox")) Prop("Mailbox", new Vector3(1.6f, 0f, -5.6f), new Vector3(0.3f, 1.2f, 0.5f), 180f, metal, y);
             else
             {
@@ -663,7 +899,7 @@ namespace TheLastDelivery.EditorTools
             Tree(y, new Vector3(-6f, 0f, 15f), 1.2f);
             Tree(y, new Vector3(9f, 0f, 17f), 1.1f);
 
-            MakePointLight("Light_Porch", new Vector3(0f, 2.4f, -0.5f), new Color(1f, 0.8f, 0.5f), 1f, 5f, lights, true);
+            MakePointLight("Light_Porch", new Vector3(0f, 2.4f, -0.5f), new Color(1f, 0.8f, 0.5f), 1.6f, 6.5f, lights, true);
         }
 
         static void Fence(string name, Transform parent, bool alongX, float fixedCoord, float from, float to)
@@ -679,7 +915,11 @@ namespace TheLastDelivery.EditorTools
         static void BuildGround(Transform n)
         {
             // Çim (yol hariç), yol, kaldırımlar. Çim üst yüzeyi y = -0.05, kaldırım y = 0, yol y = -0.12.
-            Block("Grass_North", new Vector3(0f, -0.15f, 36.25f), new Vector3(160f, 0.2f, 87.5f), grass, n);
+            // Kuzey çimi dört parça: ortada bodrumun (x -6..-1, z 2..D) üstü boş kalır, yoksa bodrum merdiveni çimle kapanır.
+            Block("Grass_North_Front", new Vector3(0f, -0.15f, -2.75f), new Vector3(160f, 0.2f, 9.5f), grass, n);
+            Block("Grass_North_Back", new Vector3(0f, -0.15f, (D + 80f) * 0.5f), new Vector3(160f, 0.2f, 80f - D), grass, n);
+            Block("Grass_North_West", new Vector3(-43f, -0.15f, (2f + D) * 0.5f), new Vector3(74f, 0.2f, D - 2f), grass, n);
+            Block("Grass_North_East", new Vector3(39.5f, -0.15f, (2f + D) * 0.5f), new Vector3(81f, 0.2f, D - 2f), grass, n);
             Block("Grass_South", new Vector3(0f, -0.15f, -47f), new Vector3(160f, 0.2f, 66f), grass, n);
             Block("Road", new Vector3(0f, -0.2f, -10.75f), new Vector3(160f, 0.16f, 6.5f), road, n);
             Block("Sidewalk_Near", new Vector3(0f, -0.1f, -6.75f), new Vector3(160f, 0.2f, 1.5f), concrete, n);
@@ -863,9 +1103,32 @@ namespace TheLastDelivery.EditorTools
             audio.playOnAwake = false;
             audio.spatialBlend = 1f;
 
-            float panelHeight = DoorH - 0.05f;
-            Block(name + "_Panel", new Vector3(width * 0.5f, panelHeight * 0.5f, 0f), new Vector3(width - 0.04f, panelHeight, 0.05f),
+            // Kapı kanadı boşluğu neredeyse tamamen doldurur (eskiden kenarlarda 2 cm, üstte 5 cm açık kalıyor, dışarısı görünüyordu).
+            float panelHeight = DoorH - 0.012f;
+            Block(name + "_Panel", new Vector3(width * 0.5f, panelHeight * 0.5f + 0.004f, 0f), new Vector3(width - 0.012f, panelHeight, 0.05f),
                 material, hingeObject.transform, isStatic: false);
+
+            // Kasa: duvarın iki yüzünde, boşluğun kenarlarını 1,5 cm örten pervazlar (dönmez, kapı kanadıyla birlikte hareket etmez).
+            var frame = new GameObject(name + "_Frame").transform;
+            frame.SetParent(parent, false);
+            frame.localPosition = hinge;
+            frame.localRotation = hingeObject.transform.localRotation;
+            var trim = doorFrameMat != null ? doorFrameMat : material;
+            foreach (float zs in new[] { -1f, 1f })
+            {
+                float z = zs * (T * 0.5f + 0.012f);
+                Block(name + "_CasingL", new Vector3(-0.03f, (DoorH + 0.07f) * 0.5f, z), new Vector3(0.09f, DoorH + 0.07f, 0.025f), trim, frame, false, false);
+                Block(name + "_CasingR", new Vector3(width + 0.03f, (DoorH + 0.07f) * 0.5f, z), new Vector3(0.09f, DoorH + 0.07f, 0.025f), trim, frame, false, false);
+                Block(name + "_CasingTop", new Vector3(width * 0.5f, DoorH + 0.03f, z), new Vector3(width + 0.15f, 0.09f, 0.025f), trim, frame, false, false);
+            }
+            // Eşik: kapının altındaki ince çizgi de kapanır.
+            Block(name + "_Threshold", new Vector3(width * 0.5f, 0.006f, 0f), new Vector3(width, 0.012f, T), trim, frame, false, false);
+            // Kapı kolları (iki tarafta).
+            foreach (float zs in new[] { -1f, 1f })
+            {
+                Block(name + "_HandleBase", new Vector3(width - 0.1f, 0.98f, zs * 0.03f), new Vector3(0.05f, 0.1f, 0.012f), metal, hingeObject.transform, false, false);
+                Block(name + "_Handle", new Vector3(width - 0.16f, 0.98f, zs * 0.055f), new Vector3(0.12f, 0.022f, 0.022f), metal, hingeObject.transform, false, false);
+            }
             return hingeObject;
         }
 
@@ -920,15 +1183,27 @@ namespace TheLastDelivery.EditorTools
                 {
                     // Çarpışma kutusu modelin gerçek boyutundan hesaplanır.
                     var box = instance.AddComponent<BoxCollider>();
-                    var renderers = instance.GetComponentsInChildren<Renderer>();
-                    if (renderers.Length > 0)
+                    // Kutu, modelin kendi (yerel) ölçüsünden hesaplanır. Böylece 120 derece gibi eğik duran eşyaların
+                    // (koltuk, veranda sandalyeleri) çarpışma kutusu şişmez ve geçişleri kapatmaz.
+                    var filters = instance.GetComponentsInChildren<MeshFilter>();
+                    bool any = false;
+                    Bounds b = new Bounds();
+                    foreach (var mf in filters)
                     {
-                        Bounds b = renderers[0].bounds;
-                        foreach (var r in renderers) b.Encapsulate(r.bounds);
-                        float ry = Mathf.Repeat(yaw, 180f);
-                        bool side = ry > 45f && ry < 135f;
-                        box.center = instance.transform.InverseTransformPoint(b.center);
-                        box.size = side ? new Vector3(b.size.z, b.size.y, b.size.x) : b.size;
+                        if (mf.sharedMesh == null) continue;
+                        Bounds mb = mf.sharedMesh.bounds;
+                        for (int c = 0; c < 8; c++)
+                        {
+                            Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
+                            Vector3 local = instance.transform.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                            if (!any) { b = new Bounds(local, Vector3.zero); any = true; }
+                            else b.Encapsulate(local);
+                        }
+                    }
+                    if (any)
+                    {
+                        box.center = b.center;
+                        box.size = b.size;
                     }
                     else
                     {
@@ -937,6 +1212,7 @@ namespace TheLastDelivery.EditorTools
                     }
                 }
                 foreach (var t in instance.GetComponentsInChildren<Transform>(true)) t.gameObject.isStatic = true;
+                FixPropMaterials(instance);
                 return instance;
             }
 
@@ -945,6 +1221,66 @@ namespace TheLastDelivery.EditorTools
             bool sideways = y > 45f && y < 135f;
             Vector3 boxSize = sideways ? new Vector3(size.z, size.y, size.x) : size;
             return Block(name, floorCenter + Vector3.up * (size.y * 0.5f), boxSize, placeholder, parent, collider: collider);
+        }
+
+        static readonly Dictionary<string, Material> propMaterials = new Dictionary<string, Material>();
+        static readonly Dictionary<string, Material> createdMaterials = new Dictionary<string, Material>();
+
+        /// <summary>
+        /// Eşya modellerinin malzemeleri "doku@RRGGBB" adıyla gelir (örn. "tex_painted@26262a" = koyu gri boya).
+        /// İçe aktarma ayarı bir sebeple çalışmamışsa modeller bembeyaz görünür; bu yüzden kurulumda her malzeme
+        /// adından doğru renk ve dokuyla kalıcı bir malzeme üretilip sahnedeki eşyaya takılır.
+        /// </summary>
+        static void FixPropMaterials(GameObject instance)
+        {
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = renderer.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] == null) continue;
+                    var fixedMat = PropMaterial(mats[i].name);
+                    if (fixedMat != null) { mats[i] = fixedMat; changed = true; }
+                }
+                if (changed) renderer.sharedMaterials = mats;
+            }
+        }
+
+        static Material PropMaterial(string materialName)
+        {
+            string key = materialName.Replace(" (Instance)", "").Trim();
+            if (propMaterials.TryGetValue(key, out var cached)) return cached;
+
+            string tex = key, hex = null;
+            int at = key.IndexOf('@');
+            if (at >= 0) { tex = key.Substring(0, at); hex = key.Substring(at + 1); }
+            bool hasTexture = tex != "plain" && FindPropTexture(tex) != null;
+            if (at < 0 && !hasTexture) { propMaterials[key] = null; return null; } // tanımadığımız malzeme: dokunma
+
+            Color color = Color.white;
+            if (hex != null && hex.Length >= 6) ColorUtility.TryParseHtmlString("#" + hex.Substring(0, 6), out color);
+            string safe = System.Text.RegularExpressions.Regex.Replace(key, "[^A-Za-z0-9_]", "_");
+            bool screen = tex.StartsWith("screen_");
+            Material m = Mat("Prop_" + safe, hasTexture ? tex : null, Vector2.one, tint: color, unlit: screen && tex.Contains("monitor"), smoothness: 0.05f);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+            propMaterials[key] = m;
+            return m;
+        }
+
+        static Texture2D FindPropTexture(string name)
+        {
+            foreach (string folder in new[] { PropFolder + "/Textures", TextureFolder })
+            {
+                var t = AssetDatabase.LoadAssetAtPath<Texture2D>(folder + "/" + name + ".png");
+                if (t != null) return t;
+            }
+            foreach (string guid in AssetDatabase.FindAssets(name + " t:Texture2D"))
+            {
+                string p = AssetDatabase.GUIDToAssetPath(guid);
+                if (System.IO.Path.GetFileNameWithoutExtension(p) == name) return AssetDatabase.LoadAssetAtPath<Texture2D>(p);
+            }
+            return null;
         }
 
         /// <summary>Dosyalar diskte var mı, yoksa Unity mi göremiyor? Mert'e ne yapacağını söyler.</summary>
@@ -1032,6 +1368,11 @@ namespace TheLastDelivery.EditorTools
             RenderSettings.fogColor = FogColor;
             RenderSettings.fogStartDistance = 6f;
             RenderSettings.fogEndDistance = 55f;
+            // Yansımalar: gökyüzü olmadığında Unity parlak yüzeylere varsayılan GÜNDÜZ gökyüzünü (mavi gök, gri zemin) yansıtır.
+            // Cam, ayna ve parlak eşyalar gece sahnesinde gündüz gibi görünmesin diye yansıma kaynağı boş (siyah) yapılır.
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+            RenderSettings.customReflectionTexture = null;
+            RenderSettings.reflectionIntensity = 0.15f;
         }
 
         // ---------------------------------------------------------------- Oyuncu
@@ -1150,38 +1491,351 @@ namespace TheLastDelivery.EditorTools
             night.delivery = delivery;
             night.hud = hud;
             night.tvLight = tvLight;
+
+            systems.AddComponent<AudioDirector>();
         }
 
         // ---------------------------------------------------------------- Ev işleri
 
         static void BuildChores(Transform parent)
         {
-            ChoreSpot("FridgeNote", parent, new Vector3(5.45f, 0.95f, 7f), new Vector3(1f, 2f, 1f),
-                new Chore.Task
-                {
-                    objectiveId = "note", prompt = "Read Mom's note", minutes = 0f, seconds = 0f,
-                    noteText = "Ethan,\n\nNight shift again, sorry!\n\n- Finish your homework\n- Dishes in the dishwasher\n- Take the trash out\n\nOrder something for dinner,\nDad's card is on the app.\n\nLove you!\nMom"
-                });
-            ChoreSpot("Desk", parent, new Vector3(2.9f, F1 + 0.6f, 4.15f), new Vector3(2f, 1.3f, 0.8f),
-                Task("homework", "Do homework", "You finish your homework.", 45f),
-                Task("games", "Play your game", "You play for a while...", 25f));
-            ChoreSpot("Dishwasher", parent, new Vector3(3.5f, 0.6f, 9.5f), new Vector3(5f, 1.3f, 0.8f),
-                Task("dishes", "Load the dishwasher", "You load the dishwasher.", 10f));
+            // İşlerin eşyaları: iş beklerken görünenler (pending), yapılırken oynayanlar (doing), bitince kalanlar (done).
+            Material trashBag = Mat("Trash_Bag", "fabric", new Vector2(0.5f, 0.5f), tint: new Color(0.12f, 0.12f, 0.13f), smoothness: 0.5f);
+            Material paperWhite = Mat("Paper_White", null, Vector2.one, tint: new Color(0.93f, 0.92f, 0.88f));
+            Material pencil = Mat("Pencil_Yellow", null, Vector2.one, tint: new Color(0.95f, 0.75f, 0.15f));
+            Material food = Mat("Food", "fabric", new Vector2(0.3f, 0.3f), tint: new Color(1.1f, 0.62f, 0.3f));
+
+            // ---- Annenin notu: buzdolabında, mıknatısla. Yaklaşınca okunur, E ile tam hali açılır.
+            var noteGo = new GameObject("FridgeNote_Paper");
+            noteGo.transform.SetParent(parent, false);
+            noteGo.transform.localPosition = new Vector3(5.095f, 1.4f, 6.85f);
+            noteGo.transform.localRotation = Quaternion.Euler(0f, 90f, 0f); // ön yüzü mutfağa (-X) bakar
+            noteGo.AddComponent<PaperNote>().text =
+                "Ethan,\nNight shift again, sorry!\n\n- Homework\n- Dishwasher\n- Trash out\n\nTHEN order dinner.\nDad's card is on the app.\n\nLove you!  - Mom";
+            var readNote = new Chore.Task
+            {
+                objectiveId = "note", prompt = "Read Mom's note", minutes = 0f, seconds = 0f,
+                view = View("View_FridgeNote", parent, new Vector3(4.45f, 1.5f, 6.85f), new Vector3(5.1f, 1.38f, 6.85f)),
+                noteText = "Ethan,\n\nNight shift again, sorry!\n\n- Finish your homework\n- Dishes in the dishwasher\n- Take the trash out\n\nTHEN order something for dinner,\nDad's card is on the app.\n\nLove you!\nMom"
+            };
+            ChoreSpot("FridgeNote", parent, new Vector3(5.45f, 0.95f, 7f), new Vector3(1f, 2f, 1f), readNote);
+
+            // ---- Ödev (Ethan'ın masası): kamera masaya eğilir, kalem defterde yazar.
+            var homework = Task("homework", "Do homework", "Doing homework...", 45f, 5f);
+            homework.view = View("View_Homework", parent, new Vector3(3.3f, F1 + 1.12f, 3.56f), new Vector3(3.25f, F1 + 0.77f, 3.95f));
+            homework.showBeforeListed = true;
+            homework.pendingObjects = new[] { Block("Homework_Textbooks", new Vector3(4.0f, F1 + 0.795f, 3.9f), new Vector3(0.26f, 0.07f, 0.2f), paintBlue, parent, false, false) };
+            var notebook = Block("Homework_Notebook", new Vector3(3.25f, F1 + 0.765f, 3.93f), new Vector3(0.34f, 0.008f, 0.24f), paperWhite, parent, false, false);
+            var pen = Block("Homework_Pencil", new Vector3(3.25f, F1 + 0.782f, 3.9f), new Vector3(0.008f, 0.008f, 0.15f), pencil, parent, false, false);
+            pen.transform.localRotation = Quaternion.Euler(0f, 25f, 0f);
+            pen.AddComponent<ActivityMotion>().mode = ActivityMotion.Mode.Scribble;
+            pen.GetComponent<ActivityMotion>().amount = 0.11f;
+            homework.doingObjects = new[] { notebook, pen };
+            homework.doneObjects = new[] { Block("Homework_Done", new Vector3(4.0f, F1 + 0.84f, 3.9f), new Vector3(0.24f, 0.016f, 0.18f), paperWhite, parent, false, false) };
+
+            var games = Task("games", "Play your game", "Playing...", 25f, 6f);
+            games.view = View("View_Games", parent, new Vector3(3.6f, F1 + 1.12f, 3.58f), new Vector3(3.6f, F1 + 1.05f, 4.33f));
+            var gameGlow = MakePointLight("Games_ScreenGlow", new Vector3(3.6f, F1 + 1.05f, 3.95f), new Color(0.45f, 0.6f, 1f), 1.4f, 2.5f, parent, true);
+            gameGlow.gameObject.AddComponent<ActivityMotion>().mode = ActivityMotion.Mode.Flicker;
+            games.doingObjects = new[] { gameGlow.gameObject };
+            ChoreSpot("Desk", parent, new Vector3(3.6f, F1 + 0.6f, 4.15f), new Vector3(2f, 1.3f, 0.8f), homework, games);
+
+            // ---- Bulaşık: tezgâhta kirli tabaklar; makinenin kapağı açılır, tabaklar yerleşir.
+            var dishes = Task("dishes", "Load the dishwasher", "Loading the dishwasher...", 10f, 4.5f);
+            dishes.view = View("View_Dishes", parent, new Vector3(3.5f, 1.58f, 9.95f), new Vector3(3.45f, 0.85f, 10.5f));
+            dishes.showBeforeListed = true;
+            dishes.pendingObjects = new[]
+            {
+                Block("Dirty_Plates", new Vector3(3.6f, 0.96f, 10.55f), new Vector3(0.26f, 0.08f, 0.26f), white, parent, false, false),
+                Block("Dirty_Cups", new Vector3(4.15f, 0.99f, 10.5f), new Vector3(0.09f, 0.11f, 0.09f), paintBlue, parent, false, false),
+                Block("Dirty_Pot", new Vector3(2.3f, 1.02f, 10.55f), new Vector3(0.26f, 0.16f, 0.26f), metal, parent, false, false),
+            };
+            var plate = Block("Dish_Moving", new Vector3(3.0f, 0.45f, 10.1f), new Vector3(0.24f, 0.02f, 0.24f), white, parent, false, false);
+            var mover = plate.AddComponent<ActivityMotion>();
+            mover.mode = ActivityMotion.Mode.Bob;
+            mover.amount = 0.45f;
+            mover.speed = 1.3f;
+            dishes.doingObjects = new[]
+            {
+                Block("Dishwasher_DoorOpen", new Vector3(3.0f, 0.12f, 10.03f), new Vector3(0.58f, 0.04f, 0.5f), metal, parent, false, false),
+                plate
+            };
+            ChoreSpot("Dishwasher", parent, new Vector3(3.3f, 0.6f, 10.5f), new Vector3(2.6f, 1.3f, 0.9f), dishes);
+
+            // ---- Çöp: mutfaktaki dolu poşeti al (elinde görünür), dışarıdaki kovaya at.
             var takeBag = Task("trash", "Take the trash bag", "(You grab the trash bag.)", 0f, 0f);
             takeBag.setsFlag = "trashbag";
             takeBag.completesObjective = false;
-            ChoreSpot("KitchenTrash", parent, new Vector3(5.65f, 0.4f, 8.4f), new Vector3(0.6f, 0.9f, 0.6f), takeBag);
-            var throwBag = Task("trash", "Throw away the trash", "You take the trash out.", 5f, 1.2f);
+            takeBag.showBeforeListed = true;
+            takeBag.pendingObjects = new[] { Block("Trash_Full", new Vector3(5.65f, 0.8f, 7.95f), new Vector3(0.34f, 0.22f, 0.34f), trashBag, parent, false, false) };
+            ChoreSpot("KitchenTrash", parent, new Vector3(5.65f, 0.4f, 7.95f), new Vector3(0.6f, 0.9f, 0.6f), takeBag);
+
+            var throwBag = Task("trash", "Throw away the trash", "Taking out the trash...", 5f, 2f);
             throwBag.requiredFlag = "trashbag";
+            throwBag.view = View("View_Trash", parent, new Vector3(11.35f, 1.6f, 7.15f), new Vector3(11.45f, 0.9f, 7.8f));
+            var held = Block("Trash_Held", new Vector3(5.65f, 1.2f, 7.95f), new Vector3(0.3f, 0.42f, 0.3f), trashBag, parent, false, false);
+            held.AddComponent<HeldItem>();
+            throwBag.pendingObjects = new[] { held };
+            var falling = Block("Trash_Falling", new Vector3(11.5f, 1.45f, 7.8f), new Vector3(0.3f, 0.42f, 0.3f), trashBag, parent, false, false);
+            var drop = falling.AddComponent<ActivityMotion>();
+            drop.mode = ActivityMotion.Mode.Drop;
+            drop.amount = 0.55f;
+            drop.speed = 1.4f;
+            throwBag.doingObjects = new[] { falling };
             ChoreSpot("OutdoorTrash", parent, new Vector3(11.15f, 0.55f, 7.8f), new Vector3(1.8f, 1.2f, 1f), throwBag);
-            ChoreSpot("DiningTable", parent, new Vector3(3.6f, 0.5f, 2.5f), new Vector3(1.6f, 1.2f, 2.6f),
-                Task("eat", "Eat dinner", "You eat your dinner.", 20f));
-            ChoreSpot("TV", parent, new Vector3(-5.6f, 0.8f, 3.5f), new Vector3(0.8f, 1.5f, 2f),
-                Task("tv", "Watch TV", "You watch TV for a while.", 40f));
-            ChoreSpot("Dryer", parent, new Vector3(-5.1f, 0.5f, 9.55f), new Vector3(1.8f, 1.1f, 1f),
-                Task("laundry", "Take the laundry", "You fold the laundry.", 10f));
-            ChoreSpot("Bed", parent, new Vector3(5.3f, F1 + 0.4f, 1.4f), new Vector3(1.3f, 1f, 2.3f),
+
+            // ---- Yemek: masada tabak; kamera sandalyeye oturur, çatal iner kalkar.
+            var eat = Task("eat", "Eat dinner", "Eating...", 20f, 5f);
+            eat.view = View("View_Eat", parent, new Vector3(3.7f, 1.15f, 1.76f), new Vector3(3.7f, 0.78f, 2.14f));
+            var dinner = new GameObject("Dinner_Full");
+            dinner.transform.SetParent(parent, false);
+            Block("Plate", new Vector3(3.7f, 0.775f, 2.12f), new Vector3(0.27f, 0.015f, 0.27f), white, dinner.transform, false, false);
+            Block("Food", new Vector3(3.7f, 0.81f, 2.12f), new Vector3(0.15f, 0.05f, 0.17f), food, dinner.transform, false, false);
+            Block("TakeoutBag", new Vector3(4.15f, 0.88f, 2.45f), new Vector3(0.14f, 0.22f, 0.22f), paperBag, dinner.transform, false, false);
+            eat.pendingObjects = new[] { dinner };
+            var fork = Block("Fork", new Vector3(3.62f, 0.83f, 2.04f), new Vector3(0.012f, 0.012f, 0.13f), metal, parent, false, false);
+            fork.transform.localRotation = Quaternion.Euler(-25f, -20f, 0f);
+            var forkMove = fork.AddComponent<ActivityMotion>();
+            forkMove.amount = 0.14f;
+            forkMove.speed = 1.6f;
+            eat.doingObjects = new[] { fork };
+            var leftovers = new GameObject("Dinner_Done");
+            leftovers.transform.SetParent(parent, false);
+            Block("Plate", new Vector3(3.7f, 0.775f, 2.12f), new Vector3(0.27f, 0.015f, 0.27f), white, leftovers.transform, false, false);
+            Block("CrumpledBag", new Vector3(4.15f, 0.82f, 2.45f), new Vector3(0.12f, 0.1f, 0.16f), paperBag, leftovers.transform, false, false);
+            eat.doneObjects = new[] { leftovers };
+            ChoreSpot("DiningTable", parent, new Vector3(3.7f, 0.5f, 2.4f), new Vector3(2.4f, 1.2f, 1.6f), eat);
+
+            // ---- TV: kanepeye oturur, ekranın mavi ışığı titrer.
+            var tv = Task("tv", "Watch TV", "Watching TV...", 40f, 6f);
+            tv.view = View("View_TV", parent, new Vector3(-2.75f, 1.15f, 3.0f), new Vector3(-5.65f, 0.95f, 3.0f));
+            var screen = Block("TV_On", new Vector3(-5.672f, 0.96f, 3.0f), new Vector3(0.01f, 0.6f, 1.06f), screenGlow, parent, false, false);
+            var flicker = MakePointLight("TV_Flicker", new Vector3(-5.1f, 1.0f, 3.0f), new Color(0.5f, 0.65f, 1f), 1.3f, 5f, parent, true);
+            flicker.gameObject.AddComponent<ActivityMotion>().mode = ActivityMotion.Mode.Flicker;
+            tv.doingObjects = new[] { screen, flicker.gameObject };
+            tv.doneObjects = new[] { screen };
+            ChoreSpot("TV", parent, new Vector3(-5.5f, 0.85f, 3.0f), new Vector3(0.8f, 1.6f, 1.9f), tv);
+
+            // ---- Çamaşır (2. gece): bodrumda ipte asılı kurumuş çamaşırlar toplanır, eski katlanır masada katlanır.
+            var laundry = Task("laundry", "Take down the laundry", "Folding the laundry...", 10f, 5f);
+            // Duvardaki iki kanca arasında gerili çamaşır ipi (her zaman görünür).
+            Block("ClothesLine", new Vector3(-4.2f, BF + 1.85f, 5.3f), new Vector3(2.6f, 0.008f, 0.008f), keyholeBlack, parent, false, false);
+            Block("ClothesLine_PostL", new Vector3(-5.5f, BF + 0.93f, 5.3f), new Vector3(0.05f, 1.86f, 0.05f), metal, parent, collider: false);
+            Block("ClothesLine_PostR", new Vector3(-2.9f, BF + 0.93f, 5.3f), new Vector3(0.05f, 1.86f, 0.05f), metal, parent, collider: false);
+            // İpte asılı çamaşırlar: iş bekliyorken görünür.
+            var hanging = new GameObject("Laundry_Hanging");
+            hanging.transform.SetParent(parent, false);
+            Material[] clothMats = { fabricBlue, white, fabricGray, fabricBlue, white };
+            for (int k = 0; k < 5; k++)
+            {
+                float hx = -5.15f + k * 0.5f, hh = 0.45f + (k % 2) * 0.2f;
+                Block("Hanging_" + k, new Vector3(hx, BF + 1.85f - hh * 0.5f, 5.3f), new Vector3(0.38f, hh, 0.01f), clothMats[k], hanging.transform, false, false);
+            }
+            laundry.pendingObjects = new[] { hanging };
+            laundry.showBeforeListed = true;
+            // Eski katlanır masa ve sepet.
+            Block("FoldingTable_Top", new Vector3(-3.8f, BF + 0.74f, 6.45f), new Vector3(1.0f, 0.03f, 0.6f), woodFurniture, parent);
+            foreach (var (lx, lz) in new[] { (-4.25f, 6.2f), (-3.35f, 6.2f), (-4.25f, 6.7f), (-3.35f, 6.7f) })
+                Block("FoldingTable_Leg", new Vector3(lx, BF + 0.365f, lz), new Vector3(0.03f, 0.73f, 0.03f), metal, parent, collider: false);
+            laundry.view = View("View_Laundry", parent, new Vector3(-3.8f, BF + 1.55f, 5.95f), new Vector3(-3.8f, BF + 0.78f, 6.45f));
+            var basket = Block("Laundry_Basket", new Vector3(-3.0f, BF + 0.16f, 6.0f), new Vector3(0.5f, 0.32f, 0.36f), white, parent, false, false);
+            var cloth = Block("Laundry_Folding", new Vector3(-3.85f, BF + 0.765f, 6.45f), new Vector3(0.36f, 0.02f, 0.3f), fabricBlue, parent, false, false);
+            var fold = cloth.AddComponent<ActivityMotion>();
+            fold.mode = ActivityMotion.Mode.Fold;
+            fold.amount = 0.08f;
+            fold.speed = 1.2f;
+            laundry.doingObjects = new[] { basket, cloth };
+            laundry.doneObjects = new[] { Block("Laundry_Folded", new Vector3(-3.6f, BF + 0.81f, 6.5f), new Vector3(0.32f, 0.1f, 0.26f), fabricBlue, parent, false, false) };
+            ChoreSpot("ClothesLine", parent, new Vector3(-4.0f, BF + 1.1f, 5.9f), new Vector3(2.8f, 1.8f, 1.4f), laundry);
+
+            // Uyumak R ile, Ethan'ın yatağındaki saklanma yerinden yapılır (E saklanmaya ayrıldı); bu yüzden kendi tetik kutusu yok.
+            bedChore = ChoreSpot("Bed", parent, new Vector3(5.3f, F1 + 0.4f, 1.4f), new Vector3(1.2f, 1.0f, 2.2f),
                 Task("bed", "Go to sleep", "", 0f, 0f));
+            Object.DestroyImmediate(bedChore.GetComponent<BoxCollider>());
+        }
+
+        static GameObject ethanWardrobe, masterWardrobe, guestWardrobe;
+
+        /// <summary>
+        /// Kapıya kilit takar: kapıya bakıp R ile kilitlenir (içeriden); kolun altında içinde sabit anahtar, kilitleyince anahtar döner; dış kapılarda dışarıda anahtar deliği.
+        /// lockSide: kapıdan içeriye doğru dünya yönü.
+        /// </summary>
+        static void Lockable(GameObject hinge, Vector3 lockSide, bool keyholeOutside = false)
+        {
+            var door = hinge.GetComponent<TheLastDelivery.Door>();
+            door.lockable = true;
+            door.lockSide = lockSide;
+            float zs = Vector3.Dot(hinge.transform.forward, lockSide) >= 0f ? 1f : -1f;
+            // Kolun hemen altında, içinde anahtarı hep takılı duran kilit (Türkiye'deki evlerdeki gibi).
+            const float x = DoorW - 0.1f, y = 0.86f;
+            Material brass = keyBrass;
+
+            Block(hinge.name + "_LockPlate", new Vector3(x, y, zs * 0.03f), new Vector3(0.04f, 0.075f, 0.01f), metal, hinge.transform, false, false);
+            var key = new GameObject(hinge.name + "_Key");
+            key.transform.SetParent(hinge.transform, false);
+            key.transform.localPosition = new Vector3(x, y, zs * 0.035f);
+            Block("Shaft", new Vector3(0f, 0f, zs * 0.012f), new Vector3(0.006f, 0.006f, 0.024f), brass, key.transform, false, false);
+            Block("Collar", new Vector3(0f, 0f, zs * 0.026f), new Vector3(0.012f, 0.014f, 0.004f), brass, key.transform, false, false);
+            Block("Bow", new Vector3(0f, 0f, zs * 0.04f), new Vector3(0.006f, 0.032f, 0.024f), brass, key.transform, false, false);
+            var lockGo = new GameObject(hinge.name + "_Lock");
+            lockGo.transform.SetParent(hinge.transform, false);
+            var doorLock = lockGo.AddComponent<DoorLock>();
+            doorLock.door = door;
+            doorLock.knob = key.transform;
+
+            if (keyholeOutside)
+            {
+                Block(hinge.name + "_KeyPlate", new Vector3(x, y, -zs * 0.03f), new Vector3(0.04f, 0.075f, 0.01f), metal, hinge.transform, false, false);
+                Block(hinge.name + "_Keyhole", new Vector3(x, y, -zs * 0.037f), new Vector3(0.008f, 0.022f, 0.004f),
+                    keyholeBlack, hinge.transform, false, false);
+            }
+        }
+
+        // ---------------------------------------------------------------- Perdeler
+
+        /// <summary>
+        /// Evin pencerelerine kapalı perde asar (mutfak, çamaşır odası, depo ve koridor penceresi hariç; onlardan dışarısı doğrudan görünür).
+        /// Her perdenin önünde "Peek through the curtains" vardır: perde hafifçe aralanır ve aradan dışarı bakılır.
+        /// </summary>
+        static void BuildCurtains(Transform parent)
+        {
+            foreach (var w in windows)
+            {
+                bool house = w.name.StartsWith("Front_") || w.name.StartsWith("Back_") || w.name.StartsWith("Left_") || w.name.StartsWith("Right_");
+                if (!house) continue;
+                float mid = (w.start + w.end) * 0.5f, width = w.end - w.start;
+                bool upper = w.bottom > F1 - 0.5f;
+                // Perde istenmeyenler: küçük hol penceresi, mutfak (lavabonun üstü), çamaşır odası, salonun yüksek pencereleri.
+                if (width < 1.0f) continue;
+                if (w.name.StartsWith("Back_F0")) continue;
+                if (w.name.StartsWith("Left_F0") && mid > 6f) continue;
+                if (w.name.StartsWith("Front_F1") && mid < -1f) continue;
+                if (w.name.StartsWith("Left_F1") && mid < 6f) continue;
+                // Misafir odasında kahverengi, diğerlerinde koyu gri kalın perdeler.
+                bool guestRoom = (w.name.StartsWith("Back_F1") && mid > 1.4f) || (w.name.StartsWith("Right_F1") && mid > 7.4f);
+                Material curtainMat = guestRoom ? curtainBrown : curtain;
+
+                float inward = -w.outward;
+                Vector3 Along(float a, float y, float off) => w.alongX ? new Vector3(a, y, w.wall + inward * off) : new Vector3(w.wall + inward * off, y, a);
+                Vector3 axis = w.alongX ? Vector3.right : Vector3.forward;
+
+                float y0 = w.bottom - 0.12f, y1 = w.top + 0.18f, cy = (y0 + y1) * 0.5f, h = y1 - y0;
+                float half = width * 0.5f + 0.12f;
+                var panels = new Transform[2];
+                for (int i = 0; i < 2; i++)
+                {
+                    float c = i == 0 ? w.start - 0.12f + half * 0.5f + 0.02f : w.end + 0.12f - half * 0.5f - 0.02f;
+                    Vector3 size = w.alongX ? new Vector3(half, h, 0.03f) : new Vector3(0.03f, h, half);
+                    panels[i] = Block("Curtain_" + w.name + "_" + i, Along(c, cy, 0.16f + i * 0.015f), size, curtainMat, parent, false, false).transform;
+                }
+                Vector3 rodSize = w.alongX ? new Vector3(width + 0.4f, 0.025f, 0.025f) : new Vector3(0.025f, 0.025f, width + 0.4f);
+                Block("CurtainRod_" + w.name, Along(mid, y1 + 0.02f, 0.16f), rodSize, metal, parent, collider: false);
+
+                var go = new GameObject("Peek_" + w.name);
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = Along(mid, cy, 0.3f);
+                var box = go.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.size = w.alongX ? new Vector3(width, h, 0.25f) : new Vector3(0.25f, h, width);
+                var peek = go.AddComponent<CurtainPeek>();
+                float floorY = upper ? F1 : 0f;
+                float eyeY = Mathf.Clamp(floorY + 1.55f, w.bottom + 0.2f, w.top - 0.15f);
+                Vector3 eye = Along(mid, eyeY, 0.24f);
+                Vector3 outward = w.alongX ? new Vector3(0f, 0f, w.outward) : new Vector3(w.outward, 0f, 0f);
+                peek.view = View("View_Peek_" + w.name, parent, eye, eye + outward * 5f + Vector3.down * 0.3f);
+                peek.panels = panels;
+                peek.slide = new[] { -axis * 0.17f, axis * 0.17f };
+            }
+        }
+
+        // ---------------------------------------------------------------- Saklanma yerleri
+
+        static void BuildHideSpots(Transform parent)
+        {
+            // Yatak altları: kamera yere yakın, yatağın kenarından odaya bakar.
+            var ethanBed = HideSpotAt("EthanBed", parent, HideSpot.Kind.UnderBed, "Hide under the bed",
+                new Vector3(5.3f, F1 + 0.3f, 1.4f), new Vector3(1.25f, 0.6f, 2.2f),
+                new Vector3(4.95f, F1 + 0.13f, 1.6f), new Vector3(1.4f, F1 + 0.5f, 3.45f),
+                new Vector3(4.35f, F1, 1.6f), -90f);
+            ethanBed.sleepChore = bedChore;
+            // Ebeveyn yatağı: kapıya doğru bakar.
+            HideSpotAt("MasterBed", parent, HideSpot.Kind.UnderBed, "Hide under the bed",
+                new Vector3(-4.85f, F1 + 0.3f, 8.5f), new Vector3(2.2f, 0.6f, 2.0f),
+                new Vector3(-4.1f, F1 + 0.13f, 8.4f), new Vector3(-1f, F1 + 0.5f, 7.0f),
+                new Vector3(-3.4f, F1, 8.4f), 90f);
+            // Misafir yatağı: kapıya doğru bakar.
+            HideSpotAt("GuestBed", parent, HideSpot.Kind.UnderBed, "Hide under the bed",
+                new Vector3(5.35f, F1 + 0.3f, 9.6f), new Vector3(1.1f, 0.6f, 2.1f),
+                new Vector3(5.1f, F1 + 0.13f, 9.5f), new Vector3(1.4f, F1 + 0.5f, 8.6f),
+                new Vector3(4.4f, F1, 9.5f), -90f);
+
+            // Dolaplar: kapak aralıklarından bakılır.
+            // Ethan'ın gardırobu: içinden oda kapısı ve masa karşıdan görünür (senaryo: aralıktan izler).
+            if (ethanWardrobe != null)
+            {
+                var closet = HideSpotAt("EthanCloset", parent, HideSpot.Kind.Closet, "Hide in the wardrobe",
+                    new Vector3(5.6f, F1 + 1f, 3.85f), new Vector3(0.75f, 2.1f, 1.4f),
+                    new Vector3(5.62f, F1 + 1.45f, 3.85f), new Vector3(1.4f, F1 + 1.2f, 3.45f),
+                    new Vector3(4.75f, F1, 3.85f), -90f);
+                closet.hideWhileInside = ethanWardrobe.GetComponentsInChildren<Renderer>();
+            }
+            if (masterWardrobe != null)
+            {
+                var w = HideSpotAt("MasterWardrobe", parent, HideSpot.Kind.Closet, "Hide in the wardrobe",
+                    new Vector3(-3.0f, F1 + 1f, 6.42f), new Vector3(1.4f, 2.1f, 0.75f),
+                    new Vector3(-3.0f, F1 + 1.45f, 6.4f), new Vector3(-3.0f, F1 + 1.1f, 9.5f),
+                    new Vector3(-3.0f, F1, 7.25f), 0f);
+                w.hideWhileInside = masterWardrobe.GetComponentsInChildren<Renderer>();
+            }
+            if (guestWardrobe != null)
+            {
+                var w = HideSpotAt("GuestWardrobe", parent, HideSpot.Kind.Closet, "Hide in the wardrobe",
+                    new Vector3(3.2f, F1 + 1f, D - 0.4f), new Vector3(1.4f, 2.1f, 0.75f),
+                    new Vector3(3.2f, F1 + 1.45f, D - 0.38f), new Vector3(3.2f, F1 + 1.1f, 7.8f),
+                    new Vector3(3.2f, F1, D - 1.25f), 180f);
+                w.hideWhileInside = guestWardrobe.GetComponentsInChildren<Renderer>();
+            }
+        }
+
+        static HideSpot HideSpotAt(string name, Transform parent, HideSpot.Kind kind, string prompt, Vector3 center, Vector3 size,
+            Vector3 eye, Vector3 lookAt, Vector3 exit, float exitYaw)
+        {
+            // Yatak altı: tetik alanı yatağı (başlığı dahil) tamamen sarar. Yoksa yatağın kendi çarpışma kutusu
+            // bakışı önce yakalar ve "[E] Hide" ancak çok özel bir açıdan görünür.
+            if (kind == HideSpot.Kind.UnderBed)
+            {
+                float floorY = center.y - 0.3f;
+                center = new Vector3(center.x, floorY + 0.6f, center.z);
+                size = new Vector3(size.x + 0.2f, 1.2f, size.z + 0.2f);
+            }
+            var go = new GameObject("Hide_" + name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = center;
+            var box = go.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = size;
+            var spot = go.AddComponent<HideSpot>();
+            spot.kind = kind;
+            spot.prompt = prompt;
+            spot.view = View("View_" + name, go.transform.parent, eye, lookAt);
+            spot.exitPoint = Marker("Exit_" + name, go.transform.parent, exit, exitYaw);
+            if (kind == HideSpot.Kind.Closet)
+            {
+                spot.yawLimit = 35f;
+                spot.pitchUp = 12f;
+                spot.pitchDown = 20f;
+            }
+            return spot;
+        }
+
+        /// <summary>Ev işi sırasında kameranın duracağı yer ve baktığı nokta.</summary>
+        static Transform View(string name, Transform parent, Vector3 position, Vector3 lookAt)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = position;
+            go.transform.localRotation = Quaternion.LookRotation(lookAt - position, Vector3.up);
+            return go.transform;
         }
 
         static Chore.Task Task(string id, string prompt, string doing, float minutes, float seconds = 1.5f)
@@ -1189,7 +1843,9 @@ namespace TheLastDelivery.EditorTools
             return new Chore.Task { objectiveId = id, prompt = prompt, doingText = doing, minutes = minutes, seconds = seconds };
         }
 
-        static void ChoreSpot(string name, Transform parent, Vector3 center, Vector3 size, params Chore.Task[] tasks)
+        static Chore bedChore;
+
+        static Chore ChoreSpot(string name, Transform parent, Vector3 center, Vector3 size, params Chore.Task[] tasks)
         {
             var go = new GameObject("Chore_" + name);
             go.transform.SetParent(parent, false);
@@ -1197,7 +1853,9 @@ namespace TheLastDelivery.EditorTools
             var box = go.AddComponent<BoxCollider>();
             box.isTrigger = true;
             box.size = size;
-            go.AddComponent<Chore>().tasks = tasks;
+            var chore = go.AddComponent<Chore>();
+            chore.tasks = tasks;
+            return chore;
         }
 
         // ---------------------------------------------------------------- Kurye: Daniel ve arabası

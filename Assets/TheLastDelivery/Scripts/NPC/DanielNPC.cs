@@ -80,5 +80,55 @@ namespace TheLastDelivery
             }
             transform.rotation = target;
         }
+
+        /// <summary>Arabadan iner: kapı açılır, Daniel koltuktan doğrulup dışarı adım atar, kapı kapanır.</summary>
+        public IEnumerator ExitCar(Vector3 carCenter, Vector3 doorPoint, float yaw)
+        {
+            Vector3 inward = carCenter - doorPoint; inward.y = 0f;
+            inward = inward.sqrMagnitude > 0.001f ? inward.normalized : Vector3.zero;
+            Vector3 seat = doorPoint + inward * 0.45f + Vector3.down * 0.55f;
+            Teleport(seat, yaw);
+            SetVisible(true);
+            Play(ProceduralSounds.DoorOpen, doorPoint, 0.6f);
+            yield return new WaitForSeconds(0.25f);
+            yield return Slide(seat, doorPoint, 0.9f);
+            yield return new WaitForSeconds(0.2f);
+            Play(ProceduralSounds.DoorClose, doorPoint, 0.8f);
+        }
+
+        /// <summary>Arabaya biner: kapıyı açar, koltuğa eğilip oturur, kapıyı kapatır.</summary>
+        public IEnumerator EnterCar(Vector3 carCenter)
+        {
+            Vector3 doorPoint = transform.position;
+            Vector3 inward = carCenter - doorPoint; inward.y = 0f;
+            inward = inward.sqrMagnitude > 0.001f ? inward.normalized : Vector3.zero;
+            // Arabanın yönüne (sürüş yönüne) dönük oturur: kapıya yan döner.
+            Vector3 along = Vector3.Cross(Vector3.up, inward);
+            yield return TurnTo(Quaternion.LookRotation(along).eulerAngles.y);
+            Play(ProceduralSounds.DoorOpen, doorPoint, 0.6f);
+            yield return new WaitForSeconds(0.3f);
+            yield return Slide(doorPoint, doorPoint + inward * 0.45f + Vector3.down * 0.55f, 0.9f);
+            SetVisible(false);
+            Play(ProceduralSounds.DoorClose, doorPoint, 0.9f);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        IEnumerator Slide(Vector3 from, Vector3 to, float seconds)
+        {
+            CurrentSpeed = 0.4f; // DanielPose hafif adım atsın
+            for (float t = 0f; t < seconds; t += Time.deltaTime)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, t / seconds);
+                transform.position = Vector3.Lerp(from, to, k);
+                yield return null;
+            }
+            transform.position = to;
+            CurrentSpeed = 0f;
+        }
+
+        static void Play(AudioClip clip, Vector3 at, float volume)
+        {
+            if (clip != null) AudioSource.PlayClipAtPoint(clip, at, volume);
+        }
     }
 }

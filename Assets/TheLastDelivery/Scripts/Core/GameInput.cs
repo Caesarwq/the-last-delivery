@@ -75,6 +75,36 @@ namespace TheLastDelivery
 #endif
         }
 
+        /// <summary>Test: F2 = sıradaki görevi atla.</summary>
+        public static bool DebugSkipPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Pressed(Key.F2);
+#else
+            return Input.GetKeyDown(KeyCode.F2);
+#endif
+        }
+
+        /// <summary>Test: F3 = sonraki geceye geç.</summary>
+        public static bool DebugNextNightPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Pressed(Key.F3);
+#else
+            return Input.GetKeyDown(KeyCode.F3);
+#endif
+        }
+
+        /// <summary>R: kapıyı kilitle / kilidi aç.</summary>
+        public static bool LockPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Pressed(Key.R);
+#else
+            return Input.GetKeyDown(KeyCode.R);
+#endif
+        }
+
         public static bool FlashlightPressed()
         {
 #if ENABLE_INPUT_SYSTEM
@@ -194,5 +224,21 @@ namespace TheLastDelivery
 #endif
             return key || RightClickPressed();
         }
+    
+        /// <summary>Diyalog seçimi: 1, 2, 3 (üst sıra veya sayı tuşları). Basılan seçeneğin sırası (0'dan), yoksa -1.</summary>
+        public static int ChoicePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (Pressed(Key.Digit1) || Pressed(Key.Numpad1)) return 0;
+            if (Pressed(Key.Digit2) || Pressed(Key.Numpad2)) return 1;
+            if (Pressed(Key.Digit3) || Pressed(Key.Numpad3)) return 2;
+#else
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) return 0;
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) return 1;
+            if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) return 2;
+#endif
+            return -1;
+        }
     }
+
 }

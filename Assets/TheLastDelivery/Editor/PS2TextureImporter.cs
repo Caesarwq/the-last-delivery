@@ -11,6 +11,9 @@ namespace TheLastDelivery.EditorTools
     {
         const string ArtFolder = "Assets/TheLastDelivery/Art/";
 
+        // Sürüm artınca Unity bu klasördeki dosyaları bu ayarlarla yeniden içe aktarır.
+        public override uint GetVersion() => 3;
+
         void OnPreprocessTexture()
         {
             if (!assetPath.Replace('\\', '/').StartsWith(ArtFolder)) return;

@@ -10,6 +10,8 @@ namespace TheLastDelivery
     {
         public string prompt = "Take";
         public string itemId = "item";
+        [Tooltip("Kapalıysa eşya alınınca yok olmaz (örn. yemek paketi elde taşınır); sadece bu bileşen kalkar.")]
+        public bool destroyOnPickup = true;
 
         public event System.Action<PickupItem> PickedUp;
 
@@ -18,7 +20,8 @@ namespace TheLastDelivery
         public void Interact(Interactor interactor)
         {
             PickedUp?.Invoke(this);
-            Destroy(gameObject);
+            if (destroyOnPickup) Destroy(gameObject);
+            else Destroy(this);
         }
     }
 }

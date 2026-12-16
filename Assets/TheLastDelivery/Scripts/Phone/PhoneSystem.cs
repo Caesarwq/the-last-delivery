@@ -35,6 +35,9 @@ namespace TheLastDelivery
         public float deliverySeconds = 60f;
         [Tooltip("Açıksa süre bitince sipariş kendiliğinden 'kapıda' olur. Kurye (Daniel) sahnedeyse DeliveryManager bunu kapatır; kapıya gelince kendisi geçirir.")]
         public bool autoArrive = true;
+        [Tooltip("Doluysa yemek uygulaması açılmaz ve bu yazı gösterilir (örn. önce ev işleri bitmeli). NightDirector ayarlar.")]
+        public string orderBlockedReason;
+        public bool OrderingAllowed => string.IsNullOrEmpty(orderBlockedReason);
         public List<Restaurant> restaurants = new List<Restaurant>
         {
             new Restaurant { name = "Tony's Pizza", items = new List<FoodItem> { new FoodItem("Pepperoni Pizza", "$14.99"), new FoodItem("Cheese Pizza", "$12.49") } },
@@ -85,6 +88,7 @@ namespace TheLastDelivery
         {
             gameSeconds += Time.deltaTime * clockSpeed;
             UpdateOrder(Time.deltaTime);
+            UpdateIncoming(Time.deltaTime);
         }
 
         // ---------------------------------------------------------------- Saat
@@ -230,6 +234,9 @@ namespace TheLastDelivery
         // ---------------------------------------------------------------- Aramalar
 
         /// <summary>Kişi aranınca ekranda yazacak sonuç. Hikâye kodları değiştirebilir.</summary>
+        /// <summary>True iken bağlanan arama kendiliğinden kapanmaz (telefonda konuşma sürüyor).</summary>
+        public bool holdCall;
+
         public void SetCallOutcome(string contact, string outcome, float showSeconds = 2f)
         {
             callOutcomes[contact] = outcome;
@@ -245,11 +252,96 @@ namespace TheLastDelivery
             return callOutcomes.TryGetValue(contact, out string outcome) ? outcome : "No answer";
         }
 
+        // ---------------------------------------------------------------- Gelen arama
+
+        /// <summary>Şu an çalan ya da bağlı gelen aramanın arayanı (yoksa null).</summary>
+        public string IncomingCaller { get; private set; }
+        public bool IncomingConnected { get; private set; }
+        /// <summary>Bağlandıktan sonra geçen süre (saniye).</summary>
+        public float IncomingSeconds { get; private set; }
+        public event Action<string> IncomingRinging;
+        public event Action<string> IncomingAnswered;
+        public event Action<string> IncomingMissed;
+        public event Action<string> IncomingEnded;
+        [Tooltip("Gelen arama kaç saniye çalınca cevapsız sayılır.")]
+        public float incomingRingSeconds = 16f;
+        float incomingRingLeft;
+        AudioSource ringSource;
+
+        /// <summary>Telefon çalar (örn. "Unknown number"). Ethan telefonu açıp cevaplayabilir ya da reddedebilir.</summary>
+        public void RingIncoming(string caller)
+        {
+            if (IncomingCaller != null) return;
+            IncomingCaller = caller;
+            IncomingConnected = false;
+            IncomingSeconds = 0f;
+            incomingRingLeft = incomingRingSeconds;
+            if (ringSource == null)
+            {
+                ringSource = gameObject.AddComponent<AudioSource>();
+                ringSource.playOnAwake = false;
+                ringSource.spatialBlend = 0f;
+            }
+            ringSource.clip = ProceduralSounds.Load("ringtone");
+            ringSource.loop = true;
+            ringSource.volume = 0.8f;
+            if (ringSource.clip != null) ringSource.Play();
+            Version++;
+            IncomingRinging?.Invoke(caller);
+        }
+
+        public void AnswerIncoming()
+        {
+            if (IncomingCaller == null || IncomingConnected) return;
+            if (ringSource != null) ringSource.Stop();
+            IncomingConnected = true;
+            IncomingSeconds = 0f;
+            Version++;
+            IncomingAnswered?.Invoke(IncomingCaller);
+        }
+
+        /// <summary>Reddet ya da süre dolsun: cevapsız arama.</summary>
+        public void DeclineIncoming()
+        {
+            if (IncomingCaller == null || IncomingConnected) return;
+            string caller = IncomingCaller;
+            if (ringSource != null) ringSource.Stop();
+            IncomingCaller = null;
+            Version++;
+            IncomingMissed?.Invoke(caller);
+        }
+
+        /// <summary>Bağlı aramayı kapatır (Ethan kapattı ya da hat düştü).</summary>
+        public void EndIncoming(bool lineDropped = false)
+        {
+            if (IncomingCaller == null) return;
+            if (!IncomingConnected) { DeclineIncoming(); return; }
+            string caller = IncomingCaller;
+            IncomingCaller = null;
+            IncomingConnected = false;
+            if (lineDropped)
+            {
+                var drop = ProceduralSounds.Load("call_drop");
+                if (drop != null && ringSource != null) ringSource.PlayOneShot(drop, 0.7f);
+            }
+            Version++;
+            IncomingEnded?.Invoke(caller);
+        }
+
+        void UpdateIncoming(float dt)
+        {
+            if (IncomingCaller == null) return;
+            if (IncomingConnected) { IncomingSeconds += dt; return; }
+            incomingRingLeft -= dt;
+            if (incomingRingLeft <= 0f) DeclineIncoming();
+        }
+
         // ---------------------------------------------------------------- Yemek siparişi
 
         public bool PlaceOrder(Restaurant restaurant, FoodItem item)
         {
             if (ActiveOrder != null && ActiveOrder.IsActive) return false;
+            if (!OrderingAllowed) return false;
 
             ActiveOrder = new DeliveryOrder
             {

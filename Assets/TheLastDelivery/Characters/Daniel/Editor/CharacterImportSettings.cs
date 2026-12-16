@@ -7,6 +7,7 @@ namespace TheLastDelivery.EditorTools
     /// Assets/TheLastDelivery/Characters klasörüne konan modelleri ve dokuları otomatik ayarlar.
     /// - FBX: Rig = Humanoid (Mixamo animasyonları doğrudan çalışsın diye), avatar modelden oluşturulur.
     /// - Doku: piksel filtresi (Point), en fazla 512x512, mipmap kapalı (PS2 görünümü).
+    /// - Blendshape'ler (Daniel'in "Smile" sırıtışı) her zaman içeri alınır.
     /// - Daniel_Mat malzemesine Daniel'in dokusu bağlanır.
     /// Ayarlar sadece dosya İLK kez içeri alınırken uygulanır; sonradan Inspector'dan değiştirebilirsin.
     /// </summary>
@@ -19,11 +20,13 @@ namespace TheLastDelivery.EditorTools
 
         void OnPreprocessModel()
         {
-            if (!InFolder || !assetImporter.importSettingsMissing) return;
+            if (!InFolder) return;
             var mi = (ModelImporter)assetImporter;
+            // Daniel v3: sırıtış "Smile" blendshape'i ile yapılıyor, her zaman içeri alınmalı
+            mi.importBlendShapes = true;
+            if (!assetImporter.importSettingsMissing) return;
             mi.animationType = ModelImporterAnimationType.Human;
             mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
-            mi.importBlendShapes = false;
             mi.importCameras = false;
             mi.importLights = false;
         }
